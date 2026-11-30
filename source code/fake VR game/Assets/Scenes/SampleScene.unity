@@ -116864,6 +116864,63 @@ MonoBehaviour:
   m_LayoutPriority: 1
   m_MaxWidth: -1
   m_MaxHeight: -1
+--- !u!1001 &1728341486
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -52.936848
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.021
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -31.583153
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1665957582815846626, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9205325802775626360, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
+      propertyPath: m_Name
+      value: Schoolgirl_v1.0_Lite_URP Variant
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 828de37b16ccfaf49b9ae58c3402e22e, type: 3}
 --- !u!1001 &1731884424
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -152604,3 +152661,4 @@ SceneRoots:
   - {fileID: 1478207646}
   - {fileID: 1468043967}
   - {fileID: 2119088236}
+  - {fileID: 1728341486}
