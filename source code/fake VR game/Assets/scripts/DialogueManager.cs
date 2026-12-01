@@ -1,0 +1,332 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.InputSystem;
+using TMPro;
+
+[System.Serializable]
+public class DialogueLine
+{
+    [Tooltip("說話者名稱（例如：大廳接待員、內心獨白、觀察筆記）")]
+    public string speakerName = "內心獨白";
+    [TextArea(2, 5)]
+    [Tooltip("對話內容（支援 Rich Text 顏色標記，例如 <color=#FFD659>紅色原子筆</color>）")]
+    public string content;
+}
+
+public class DialogueManager : MonoBehaviour
+{
+    public static DialogueManager Instance { get; private set; }
+
+    /// <summary>
+    /// 供 GazeInteractor 或其他系統查詢目前是否正在對話中
+    /// </summary>
+    public static bool IsDialogueOpen => Instance != null && Instance.isOpen;
+
+    [Header("對話框 UI 參考")]
+    public CanvasGroup dialogueCanvasGroup;
+    public GameObject speakerBadgeObj;
+    public TextMeshProUGUI speakerNameText;
+    public TextMeshProUGUI dialogueBodyText;
+    public TextMeshProUGUI continueHintText;
+
+    [Header("對話期間自動隱藏的 UI（選填，留空會自動尋找 TouchUICanvas）")]
+    [Tooltip("請拖入 TouchUICanvas，對話開啟時自動隱藏觸屏手把，結束後依設定恢復")]
+    public GameObject touchUICanvas;
+
+    [Header("打字機與動畫設定")]
+    [Tooltip("每個字元顯示的間隔秒數（越小越快）")]
+    public float typingInterval = 0.035f;
+    public float panelFadeSpeed = 14f;
+
+    [Header("輸入綁定（選填，未綁定亦會自動偵測手把 A 鍵與點擊）")]
+    public InputActionReference advanceDialogueAction;
+
+    private readonly Queue<DialogueLine> lineQueue = new Queue<DialogueLine>();
+    private Action onDialogueCompleteCallback;
+    private Coroutine typingCoroutine;
+
+    private bool isOpen = false;
+    private bool isTyping = false;
+    private string currentFullText = string.Empty;
+    private int ignoreInputUntilFrame = -1;
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+
+        if (dialogueCanvasGroup != null)
+        {
+            dialogueCanvasGroup.alpha = 0f;
+            dialogueCanvasGroup.blocksRaycasts = false;
+            dialogueCanvasGroup.interactable = false;
+
+            SetupPanelClickHandler(dialogueCanvasGroup.gameObject);
+        }
+    }
+
+    private void SetupPanelClickHandler(GameObject panelObj)
+    {
+        Graphic graphic = panelObj.GetComponent<Graphic>();
+        if (graphic == null)
+        {
+            Image fallbackImg = panelObj.AddComponent<Image>();
+            fallbackImg.color = new Color(0f, 0f, 0f, 0f);
+            graphic = fallbackImg;
+        }
+        graphic.raycastTarget = true;
+
+        Button panelButton = panelObj.GetComponent<Button>();
+        if (panelButton == null)
+        {
+            panelButton = panelObj.AddComponent<Button>();
+            panelButton.transition = Selectable.Transition.None;
+        }
+
+        Navigation nav = panelButton.navigation;
+        nav.mode = Navigation.Mode.None;
+        panelButton.navigation = nav;
+
+        panelButton.onClick.RemoveListener(OnPanelClicked);
+        panelButton.onClick.AddListener(OnPanelClicked);
+    }
+
+    private void OnPanelClicked()
+    {
+        if (!isOpen || Time.timeScale == 0f) return;
+        if (Time.frameCount <= ignoreInputUntilFrame) return;
+
+        AdvanceDialogue();
+    }
+
+    void OnEnable()
+    {
+        if (advanceDialogueAction != null)
+            advanceDialogueAction.action.Enable();
+    }
+
+    void OnDisable()
+    {
+        if (advanceDialogueAction != null)
+            advanceDialogueAction.action.Disable();
+    }
+
+    void Update()
+    {
+        if (dialogueCanvasGroup != null)
+        {
+            float targetAlpha = isOpen ? 1f : 0f;
+            dialogueCanvasGroup.alpha = Mathf.MoveTowards(
+                dialogueCanvasGroup.alpha,
+                targetAlpha,
+                panelFadeSpeed * Time.unscaledDeltaTime
+            );
+        }
+
+        if (!isOpen || Time.timeScale == 0f) return;
+        if (Time.frameCount <= ignoreInputUntilFrame) return;
+
+        UpdateContinueHintVisual();
+        HandleAdvanceInput();
+    }
+
+    private void UpdateContinueHintVisual()
+    {
+        if (continueHintText == null) return;
+
+        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+        string keyLabel = (Gamepad.current != null) ? "A" : (isDebug ? "E / 點擊" : "A / 點擊");
+
+        if (isTyping)
+        {
+            continueHintText.text = $"[{keyLabel}] 略過";
+        }
+        else
+        {
+            string actionWord = lineQueue.Count > 0 ? "繼續 ▼" : "關閉 ■";
+            float blink = 0.6f + Mathf.PingPong(Time.unscaledTime * 1.5f, 0.4f);
+            continueHintText.alpha = blink;
+            continueHintText.text = $"[{keyLabel}] {actionWord}";
+        }
+    }
+
+    private void HandleAdvanceInput()
+    {
+        bool pressed = false;
+        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+
+        if (advanceDialogueAction != null && advanceDialogueAction.action.WasPressedThisFrame())
+        {
+            pressed = true;
+        }
+        else if (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame)
+        {
+            pressed = true;
+        }
+#if UNITY_EDITOR
+        else if (Keyboard.current != null &&
+                 (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
+        {
+            pressed = true;
+        }
+#else
+        else if (isDebug && Keyboard.current != null &&
+                 (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
+        {
+            pressed = true;
+        }
+#endif
+
+        if (pressed)
+        {
+            AdvanceDialogue();
+        }
+    }
+
+    /// <summary>
+    /// 開始播放一組對話序列
+    /// </summary>
+    public void StartDialogue(List<DialogueLine> lines, Action onComplete = null)
+    {
+        if (lines == null || lines.Count == 0)
+        {
+            onComplete?.Invoke();
+            return;
+        }
+
+        lineQueue.Clear();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i] != null && !string.IsNullOrWhiteSpace(lines[i].content))
+                lineQueue.Enqueue(lines[i]);
+        }
+
+        if (lineQueue.Count == 0)
+        {
+            onComplete?.Invoke();
+            return;
+        }
+
+        onDialogueCompleteCallback = onComplete;
+        isOpen = true;
+        ignoreInputUntilFrame = Time.frameCount + 1;
+
+        // 對話期間隱藏觸屏虛擬手把 UI
+        SetTouchUIVisible(false);
+
+        if (dialogueCanvasGroup != null)
+        {
+            dialogueCanvasGroup.blocksRaycasts = true;
+            dialogueCanvasGroup.interactable = true;
+        }
+
+        DisplayNextLine();
+    }
+
+    /// <summary>
+    /// 推進對話（打字中則瞬間顯示整句；已顯示完畢則切換下一句或關閉）
+    /// </summary>
+    public void AdvanceDialogue()
+    {
+        if (!isOpen) return;
+
+        if (isTyping)
+        {
+            if (typingCoroutine != null) StopCoroutine(typingCoroutine);
+            if (dialogueBodyText != null)
+            {
+                dialogueBodyText.text = currentFullText;
+                dialogueBodyText.ForceMeshUpdate();
+                dialogueBodyText.maxVisibleCharacters = dialogueBodyText.textInfo.characterCount;
+            }
+            isTyping = false;
+            return;
+        }
+
+        DisplayNextLine();
+    }
+
+    private void DisplayNextLine()
+    {
+        if (lineQueue.Count == 0)
+        {
+            CloseDialogue();
+            return;
+        }
+
+        DialogueLine line = lineQueue.Dequeue();
+        currentFullText = line.content;
+
+        bool hasSpeaker = !string.IsNullOrWhiteSpace(line.speakerName);
+        if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
+        if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
+
+        if (typingCoroutine != null) StopCoroutine(typingCoroutine);
+        typingCoroutine = StartCoroutine(TypeLineRoutine(currentFullText));
+    }
+
+    private IEnumerator TypeLineRoutine(string fullText)
+    {
+        isTyping = true;
+        if (continueHintText != null) continueHintText.alpha = 1f;
+
+        if (dialogueBodyText != null)
+        {
+            dialogueBodyText.text = fullText;
+            dialogueBodyText.maxVisibleCharacters = 0;
+            dialogueBodyText.ForceMeshUpdate();
+
+            int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
+            for (int i = 1; i <= totalVisibleChars; i++)
+            {
+                dialogueBodyText.maxVisibleCharacters = i;
+                yield return new WaitForSecondsRealtime(typingInterval);
+            }
+        }
+
+        isTyping = false;
+    }
+
+    public void CloseDialogue()
+    {
+        if (typingCoroutine != null) StopCoroutine(typingCoroutine);
+        isTyping = false;
+        isOpen = false;
+
+        if (dialogueCanvasGroup != null)
+        {
+            dialogueCanvasGroup.blocksRaycasts = false;
+            dialogueCanvasGroup.interactable = false;
+        }
+
+        // 對話結束後，依據玩家設定決定是否重新顯示觸屏虛擬手把 UI
+        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        SetTouchUIVisible(isTouchEnabled);
+
+        Action callback = onDialogueCompleteCallback;
+        onDialogueCompleteCallback = null;
+        callback?.Invoke();
+    }
+
+    private void SetTouchUIVisible(bool visible)
+    {
+        if (touchUICanvas == null)
+        {
+            TouchUIManager touchMgr = FindFirstObjectByType<TouchUIManager>(FindObjectsInactive.Include);
+            if (touchMgr != null)
+                touchUICanvas = touchMgr.gameObject;
+        }
+
+        if (touchUICanvas != null)
+        {
+            touchUICanvas.SetActive(visible);
+        }
+    }
+}

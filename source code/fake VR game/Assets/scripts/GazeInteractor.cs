@@ -45,7 +45,6 @@ public class GazeInteractor : MonoBehaviour
         if (promptCanvasGroup != null)
         {
             promptCanvasGroup.alpha = 0f;
-            // 若開啟觸控模式，允許玩家直接點擊提示框觸發互動；否則關閉阻擋避免干擾
             promptCanvasGroup.blocksRaycasts = isTouchEnabled;
             promptCanvasGroup.interactable = isTouchEnabled;
         }
@@ -65,20 +64,21 @@ public class GazeInteractor : MonoBehaviour
 
     void Update()
     {
-        // 遊戲暫停時隱藏提示並停止偵測
-        if (Time.timeScale == 0f)
+        bool isDialogueOpen = DialogueManager.IsDialogueOpen;
+
+        // 遊戲暫停或正在對話時，隱藏準心與互動提示並停止偵測
+        if (Time.timeScale == 0f || isDialogueOpen)
         {
             currentTarget = null;
-            UpdatePromptVisuals(false);
+            UpdatePromptVisuals(false, isDialogueOpen);
             return;
         }
 
-        // 每次更新設定狀態（相容暫停選單即時切換 Debug / 觸控）
         isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
         isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
 
         ScanGazeTarget();
-        UpdatePromptVisuals(currentTarget != null);
+        UpdatePromptVisuals(currentTarget != null, false);
         HandleInteractInput();
     }
 
@@ -87,10 +87,8 @@ public class GazeInteractor : MonoBehaviour
         Ray ray = new Ray(transform.position, transform.forward);
         InteractableObject detected = null;
 
-        // 忽略 Trigger 碰撞體，避免未來的任務觸發區擋住視線射線
         if (Physics.SphereCast(ray, gazeRadius, out RaycastHit hit, interactDistance, interactableLayer, QueryTriggerInteraction.Ignore))
         {
-            // 支援 Collider 掛在子物件、腳本掛在父物件的結構
             InteractableObject obj = hit.collider.GetComponentInParent<InteractableObject>();
             if (obj != null && obj.isInteractable)
             {
@@ -101,24 +99,33 @@ public class GazeInteractor : MonoBehaviour
         currentTarget = detected;
     }
 
-    private void UpdatePromptVisuals(bool hasTarget)
+    private void UpdatePromptVisuals(bool hasTarget, bool hideCrosshair)
     {
-        // 1. 更新中央準心顏色與縮放回饋
+        // 1. 更新中央準心顏色與縮放回饋（對話中將透明度降至 0 隱藏）
         if (crosshairImage != null)
         {
-            Color targetColor = hasTarget ? activeCrosshairColor : normalCrosshairColor;
-            crosshairImage.color = Color.Lerp(crosshairImage.color, targetColor, uiFadeSpeed * Time.deltaTime);
+            Color targetColor;
+            if (hideCrosshair)
+            {
+                targetColor = new Color(normalCrosshairColor.r, normalCrosshairColor.g, normalCrosshairColor.b, 0f);
+            }
+            else
+            {
+                targetColor = hasTarget ? activeCrosshairColor : normalCrosshairColor;
+            }
+
+            crosshairImage.color = Color.Lerp(crosshairImage.color, targetColor, uiFadeSpeed * Time.unscaledDeltaTime);
 
             float targetScale = hasTarget ? activeCrosshairScale : normalCrosshairScale;
             Vector3 scaleVec = Vector3.one * targetScale;
-            crosshairImage.rectTransform.localScale = Vector3.Lerp(crosshairImage.rectTransform.localScale, scaleVec, uiFadeSpeed * Time.deltaTime);
+            crosshairImage.rectTransform.localScale = Vector3.Lerp(crosshairImage.rectTransform.localScale, scaleVec, uiFadeSpeed * Time.unscaledDeltaTime);
         }
 
         // 2. 更新準心旁動態文字與按鍵指引
         if (promptCanvasGroup != null)
         {
             float targetAlpha = hasTarget ? 1f : 0f;
-            promptCanvasGroup.alpha = Mathf.MoveTowards(promptCanvasGroup.alpha, targetAlpha, uiFadeSpeed * Time.deltaTime);
+            promptCanvasGroup.alpha = Mathf.MoveTowards(promptCanvasGroup.alpha, targetAlpha, uiFadeSpeed * Time.unscaledDeltaTime);
 
             if (hasTarget && currentTarget != null)
             {
@@ -127,7 +134,6 @@ public class GazeInteractor : MonoBehaviour
 
                 if (keyIconText != null)
                 {
-                    // 優先顯示手把 A 鍵；若無手把且開啟 Debug 則提示 E 鍵
                     bool hasGamepad = Gamepad.current != null;
                     if (hasGamepad)
                         keyIconText.text = "A";
@@ -146,17 +152,14 @@ public class GazeInteractor : MonoBehaviour
 
         bool triggered = false;
 
-        // 1. 優先讀取 Input Action Asset 綁定的 Interact (Gamepad Button South / A 鍵)
         if (interactAction != null && interactAction.action.WasPressedThisFrame())
         {
             triggered = true;
         }
-        // 2. 保底直接讀取手把 A 鍵（避免尚未手動拖入 InputActionReference 時無反應）
         else if (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame)
         {
             triggered = true;
         }
-        // 3. Debug 模式下支援鍵盤 E 鍵測試
         else if (isDebugMode && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
         {
             triggered = true;
@@ -168,9 +171,6 @@ public class GazeInteractor : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 供按鍵輸入或觸控模式 UI 按鈕點擊呼叫
-    /// </summary>
     public void TriggerCurrentInteraction()
     {
         if (currentTarget != null && currentTarget.isInteractable)
