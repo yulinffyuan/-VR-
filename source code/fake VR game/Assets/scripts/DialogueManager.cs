@@ -20,9 +20,6 @@ public class DialogueManager : MonoBehaviour
 {
     public static DialogueManager Instance { get; private set; }
 
-    /// <summary>
-    /// 供 GazeInteractor 或其他系統查詢目前是否正在對話中
-    /// </summary>
     public static bool IsDialogueOpen => Instance != null && Instance.isOpen;
 
     [Header("對話框 UI 參考")]
@@ -190,13 +187,18 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 開始播放一組對話序列
-    /// </summary>
     public void StartDialogue(List<DialogueLine> lines, Action onComplete = null)
     {
+        if (dialogueCanvasGroup == null || dialogueBodyText == null)
+        {
+            Debug.LogError("[DialogueManager] Dialogue Canvas Group 或 Dialogue Body Text 尚未在 Inspector 綁定！");
+            onComplete?.Invoke();
+            return;
+        }
+
         if (lines == null || lines.Count == 0)
         {
+            Debug.LogWarning("[DialogueManager] 收到的對話清單為空，已略過顯示。");
             onComplete?.Invoke();
             return;
         }
@@ -210,29 +212,30 @@ public class DialogueManager : MonoBehaviour
 
         if (lineQueue.Count == 0)
         {
+            Debug.LogWarning("[DialogueManager] 對話內容皆為空白字串，已略過顯示。");
             onComplete?.Invoke();
             return;
         }
+
+        // 關鍵修正：即使編輯時將 DialoguePanel 取消勾選隱藏，觸發對話時也強制喚醒顯示
+        if (!dialogueCanvasGroup.gameObject.activeSelf)
+        {
+            dialogueCanvasGroup.gameObject.SetActive(true);
+        }
+        dialogueCanvasGroup.transform.SetAsLastSibling();
 
         onDialogueCompleteCallback = onComplete;
         isOpen = true;
         ignoreInputUntilFrame = Time.frameCount + 1;
 
-        // 對話期間隱藏觸屏虛擬手把 UI
         SetTouchUIVisible(false);
 
-        if (dialogueCanvasGroup != null)
-        {
-            dialogueCanvasGroup.blocksRaycasts = true;
-            dialogueCanvasGroup.interactable = true;
-        }
+        dialogueCanvasGroup.blocksRaycasts = true;
+        dialogueCanvasGroup.interactable = true;
 
         DisplayNextLine();
     }
 
-    /// <summary>
-    /// 推進對話（打字中則瞬間顯示整句；已顯示完畢則切換下一句或關閉）
-    /// </summary>
     public void AdvanceDialogue()
     {
         if (!isOpen) return;
@@ -306,7 +309,6 @@ public class DialogueManager : MonoBehaviour
             dialogueCanvasGroup.interactable = false;
         }
 
-        // 對話結束後，依據玩家設定決定是否重新顯示觸屏虛擬手把 UI
         bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
         SetTouchUIVisible(isTouchEnabled);
 

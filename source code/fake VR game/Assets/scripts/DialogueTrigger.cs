@@ -21,21 +21,31 @@ public class DialogueTrigger : MonoBehaviour
     [Header("對話結束後觸發事件（例如連接 TaskManager.CompleteCurrentStep）")]
     public UnityEvent onDialogueFinished;
 
-    /// <summary>
-    /// 綁定到 InteractableObject 的 OnInteract 事件
-    /// </summary>
     public void TriggerDialogue()
     {
-        if (DialogueManager.Instance == null)
+        DialogueManager mgr = DialogueManager.Instance != null
+            ? DialogueManager.Instance
+            : FindFirstObjectByType<DialogueManager>(FindObjectsInactive.Include);
+
+        if (mgr == null)
         {
-            Debug.LogWarning("[DialogueTrigger] 場景中找不到 DialogueManager！");
+            Debug.LogError("[DialogueTrigger] 場景中找不到 DialogueManager！請確認 GameManager 上有掛載 DialogueManager 腳本。");
             return;
         }
+
+        if (!mgr.gameObject.activeInHierarchy)
+            mgr.gameObject.SetActive(true);
 
         if (DialogueManager.IsDialogueOpen) return;
 
         List<DialogueLine> linesToPlay = ResolveDialogueLines();
-        DialogueManager.Instance.StartDialogue(linesToPlay, () =>
+        if (linesToPlay == null || linesToPlay.Count == 0)
+        {
+            Debug.LogWarning($"[DialogueTrigger] 物件「{gameObject.name}」沒有設定任何對話內容！");
+            return;
+        }
+
+        mgr.StartDialogue(linesToPlay, () =>
         {
             onDialogueFinished?.Invoke();
         });
