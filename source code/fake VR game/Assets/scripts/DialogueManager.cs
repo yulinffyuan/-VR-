@@ -11,9 +11,17 @@ public class DialogueLine
 {
     [Tooltip("說話者名稱（例如：大廳接待員、內心獨白、觀察筆記）")]
     public string speakerName = "內心獨白";
+
     [TextArea(2, 5)]
     [Tooltip("對話內容（支援 Rich Text 顏色標記，例如 <color=#FFD659>紅色原子筆</color>）")]
     public string content;
+
+    [Header("NPC 動畫連動（選填，一般物件對話留 0 即可）")]
+    [Tooltip("對應 Animator 的 TalkStyle 整數（0 = 一般說話，1 = 激動爭辯/強調，2 = 其他說話動作）")]
+    public int talkAnimIndex = 0;
+
+    [Tooltip("選填：此句開始時額外觸發的單次動作 Trigger 名稱（例如 Wave、Nod）")]
+    public string animTrigger = "";
 }
 
 public class DialogueManager : MonoBehaviour
@@ -30,11 +38,9 @@ public class DialogueManager : MonoBehaviour
     public TextMeshProUGUI continueHintText;
 
     [Header("對話期間自動隱藏的 UI（選填，留空會自動尋找 TouchUICanvas）")]
-    [Tooltip("請拖入 TouchUICanvas，對話開啟時自動隱藏觸屏手把，結束後依設定恢復")]
     public GameObject touchUICanvas;
 
     [Header("打字機與動畫設定")]
-    [Tooltip("每個字元顯示的間隔秒數（越小越快）")]
     public float typingInterval = 0.035f;
     public float panelFadeSpeed = 14f;
 
@@ -43,6 +49,7 @@ public class DialogueManager : MonoBehaviour
 
     private readonly Queue<DialogueLine> lineQueue = new Queue<DialogueLine>();
     private Action onDialogueCompleteCallback;
+    private Action<DialogueLine> onLineStartedCallback;
     private Coroutine typingCoroutine;
 
     private bool isOpen = false;
@@ -187,7 +194,7 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
-    public void StartDialogue(List<DialogueLine> lines, Action onComplete = null)
+    public void StartDialogue(List<DialogueLine> lines, Action onComplete = null, Action<DialogueLine> onLineStarted = null)
     {
         if (dialogueCanvasGroup == null || dialogueBodyText == null)
         {
@@ -198,7 +205,6 @@ public class DialogueManager : MonoBehaviour
 
         if (lines == null || lines.Count == 0)
         {
-            Debug.LogWarning("[DialogueManager] 收到的對話清單為空，已略過顯示。");
             onComplete?.Invoke();
             return;
         }
@@ -212,12 +218,10 @@ public class DialogueManager : MonoBehaviour
 
         if (lineQueue.Count == 0)
         {
-            Debug.LogWarning("[DialogueManager] 對話內容皆為空白字串，已略過顯示。");
             onComplete?.Invoke();
             return;
         }
 
-        // 關鍵修正：即使編輯時將 DialoguePanel 取消勾選隱藏，觸發對話時也強制喚醒顯示
         if (!dialogueCanvasGroup.gameObject.activeSelf)
         {
             dialogueCanvasGroup.gameObject.SetActive(true);
@@ -225,6 +229,7 @@ public class DialogueManager : MonoBehaviour
         dialogueCanvasGroup.transform.SetAsLastSibling();
 
         onDialogueCompleteCallback = onComplete;
+        onLineStartedCallback = onLineStarted;
         isOpen = true;
         ignoreInputUntilFrame = Time.frameCount + 1;
 
@@ -271,6 +276,9 @@ public class DialogueManager : MonoBehaviour
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
         if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
 
+        // 通知 NPC 切換該句台詞對應的說話動作或單次手勢
+        onLineStartedCallback?.Invoke(line);
+
         if (typingCoroutine != null) StopCoroutine(typingCoroutine);
         typingCoroutine = StartCoroutine(TypeLineRoutine(currentFullText));
     }
@@ -312,6 +320,7 @@ public class DialogueManager : MonoBehaviour
         bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
         SetTouchUIVisible(isTouchEnabled);
 
+        onLineStartedCallback = null;
         Action callback = onDialogueCompleteCallback;
         onDialogueCompleteCallback = null;
         callback?.Invoke();
@@ -321,7 +330,7 @@ public class DialogueManager : MonoBehaviour
     {
         if (touchUICanvas == null)
         {
-            TouchUIManager touchMgr = FindFirstObjectByType<TouchUIManager>(FindObjectsInactive.Include);
+            TouchUIManager touchMgr = FindAnyObjectByType<TouchUIManager>(FindObjectsInactive.Include);
             if (touchMgr != null)
                 touchUICanvas = touchMgr.gameObject;
         }
