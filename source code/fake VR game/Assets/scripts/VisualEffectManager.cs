@@ -153,7 +153,7 @@ public class VisualEffectManager : MonoBehaviour
             if (Keyboard.current.vKey.wasPressedThisFrame) ToggleMigraineAura();
             if (Keyboard.current.kKey.wasPressedThisFrame) ToggleKetamine();
             if (Keyboard.current.hKey.wasPressedThisFrame) ToggleHyperopia();
-            if (Keyboard.current.sKey.wasPressedThisFrame) ToggleShrooms();
+            if (Keyboard.current.lKey.wasPressedThisFrame) ToggleShrooms();
             if (Keyboard.current.pKey.wasPressedThisFrame) ToggleReversePhi();
             if (Keyboard.current.bKey.wasPressedThisFrame) ToggleMacularDegeneration(); // 按 B 鍵測試黃斑部病變
         }

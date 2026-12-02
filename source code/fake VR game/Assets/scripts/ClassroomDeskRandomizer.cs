@@ -21,6 +21,25 @@ public class DeskAutoDialogueConfig
     public List<DefectDialogueOverride> defectOverrides = new List<DefectDialogueOverride>();
 }
 
+[System.Serializable]
+public class DeskTaskBinding
+{
+    [Tooltip("備註名稱（方便在 Inspector 辨識，例如：正常視覺、紅綠色盲）")]
+    public string presetLabel = "模式設定";
+
+    [Tooltip("對應 TaskManager 的障礙編號（0 = 正常視覺，1 = 紅綠色盲）")]
+    public int defectId = 0;
+
+    [Tooltip("對應此模式下的步驟索引（0 = 任務1，1 = 任務2）")]
+    public int stepIndex = 0;
+
+    [Tooltip("勾選後，此模式下會顯示導引目標圖標；取消勾選則不顯示任何導引（考驗自行辨識）")]
+    public bool enableWaypointGuide = true;
+
+    [Tooltip("當啟用導引目標時，是否允許隔牆顯示導引標記")]
+    public bool showThroughWallGuide = true;
+}
+
 public class ClassroomDeskRandomizer : MonoBehaviour
 {
     [Header("1. 連接 GameManager（TaskManager 與導引系統）")]
@@ -100,15 +119,31 @@ public class ClassroomDeskRandomizer : MonoBehaviour
         }
     };
 
-    [Header("6. 任務步驟與空間導引對應")]
+    [Header("6. 各視覺障礙模式的任務與導引 Preset 設定")]
     [Tooltip("勾選後，每次按下 Play 都會重新洗牌桌子位置")]
     public bool randomizeOnPlay = true;
-    [Tooltip("對應 TaskManager 的障礙編號（預設 1 = 紅綠色盲）")]
-    public int targetDefectId = 1;
-    [Tooltip("此目標桌對應 TaskManager 中的步驟索引（0 = 第一步，1 = 第二步）")]
-    public int targetStepIndex = 1;
-    [Tooltip("是否在目標桌啟用隔牆導引標記（測試導引可打勾；正式考驗色覺辨識時可取消勾選）")]
-    public bool showThroughWallGuideOnTarget = true;
+
+    [Tooltip("設定不同視知覺模式下的任務步驟與是否顯示導引目標（0 = 正常視覺有導引；1 = 紅綠色盲無導引）")]
+    public List<DeskTaskBinding> taskBindings = new List<DeskTaskBinding>
+    {
+        new DeskTaskBinding
+        {
+            presetLabel = "正常視覺（有導引目標）",
+            defectId = 0,
+            stepIndex = 0,
+            enableWaypointGuide = true,
+            showThroughWallGuide = true
+        },
+        new DeskTaskBinding
+        {
+            presetLabel = "紅綠色盲（無導引目標）",
+            defectId = 1,
+            stepIndex = 1,
+            enableWaypointGuide = false,
+            showThroughWallGuide = false
+        }
+    };
+
     [Tooltip("導引標記懸浮在目標桌上方的高度（公尺）")]
     public float waypointHeightOffset = 1.15f;
 
@@ -186,7 +221,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
             );
         }
 
-        // 2. 隨機桌子池（1 任務桌[若無固定點] + 1 彩蛋桌 + 6 干擾桌）
+        // 2. 隨機桌子池
         List<(GameObject prefab, string role, int index)> randomPool = new List<(GameObject, string, int)>();
 
         if (targetDeskPrefab != null && !hasFixedTarget)
@@ -256,8 +291,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
                 interactableLayer,
                 targetDeskDialogue,
                 "這張桌子好像有些特別之處。",
-                taskMgr,
-                completeStepIndex: targetStepIndex,
+                isTargetDesk: true,
                 isEditorPreview: isEditorPreview
             );
 
@@ -271,8 +305,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
                 interactableLayer,
                 distractorDeskDialogue,
                 "這張桌子的筆和書本色調組合好像不太對，再看看其他座位吧。",
-                taskMgr: null,
-                completeStepIndex: -1,
+                isTargetDesk: false,
                 isEditorPreview: isEditorPreview
             );
         }
@@ -284,8 +317,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
                 interactableLayer,
                 easterEggDeskDialogue,
                 "你發現了一個隱藏在教室角落的小彩蛋！",
-                taskMgr: null,
-                completeStepIndex: -1,
+                isTargetDesk: false,
                 isEditorPreview: isEditorPreview
             );
         }
@@ -298,6 +330,32 @@ public class ClassroomDeskRandomizer : MonoBehaviour
 #endif
     }
 
+    public void CompleteDeskTaskForActiveDefect()
+    {
+        int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
+        int stepIdx = GetStepIndexForDefect(currentDefect);
+        if (stepIdx < 0) return;
+
+        TaskManager mgr = ResolveTaskManager();
+        if (mgr != null)
+        {
+            mgr.CompleteSpecificStep(stepIdx);
+        }
+    }
+
+    private int GetStepIndexForDefect(int defectId)
+    {
+        if (taskBindings == null) return -1;
+        for (int i = 0; i < taskBindings.Count; i++)
+        {
+            if (taskBindings[i] != null && taskBindings[i].defectId == defectId)
+            {
+                return taskBindings[i].stepIndex;
+            }
+        }
+        return -1;
+    }
+
     private void ConnectTargetDeskToTaskManager(GameObject targetDesk, TaskManager taskMgr, bool isEditorPreview)
     {
         if (taskMgr == null)
@@ -306,28 +364,52 @@ public class ClassroomDeskRandomizer : MonoBehaviour
             return;
         }
 
-        if (taskMgr.taskProfiles == null) return;
+        if (taskMgr.taskProfiles == null || taskBindings == null) return;
 
         Transform anchor = GetOrCreateWaypointAnchor(targetDesk.transform);
         InteractableObject targetInteractable = targetDesk.GetComponent<InteractableObject>();
 
-        for (int i = 0; i < taskMgr.taskProfiles.Count; i++)
+        for (int b = 0; b < taskBindings.Count; b++)
         {
-            if (taskMgr.taskProfiles[i] != null && taskMgr.taskProfiles[i].defectId == targetDefectId)
+            DeskTaskBinding binding = taskBindings[b];
+            if (binding == null) continue;
+
+            bool foundProfile = false;
+            for (int i = 0; i < taskMgr.taskProfiles.Count; i++)
             {
-                var steps = taskMgr.taskProfiles[i].steps;
-                if (steps != null && targetStepIndex >= 0 && targetStepIndex < steps.Count && steps[targetStepIndex] != null)
+                if (taskMgr.taskProfiles[i] != null && taskMgr.taskProfiles[i].defectId == binding.defectId)
                 {
-                    steps[targetStepIndex].targetInteractable = targetInteractable;
-                    steps[targetStepIndex].waypointTarget = anchor;
-                    steps[targetStepIndex].showThroughWallGuide = showThroughWallGuideOnTarget;
-                    Debug.Log($"[ClassroomDeskRandomizer] 已將目標桌「{targetDesk.name}」直接連接至 GameManager 的 TaskManager（模式 {targetDefectId}，步驟 {targetStepIndex}）。");
+                    foundProfile = true;
+                    var steps = taskMgr.taskProfiles[i].steps;
+                    if (steps != null && binding.stepIndex >= 0 && binding.stepIndex < steps.Count && steps[binding.stepIndex] != null)
+                    {
+                        steps[binding.stepIndex].targetInteractable = targetInteractable;
+
+                        if (binding.enableWaypointGuide)
+                        {
+                            steps[binding.stepIndex].waypointTarget = anchor;
+                            steps[binding.stepIndex].showThroughWallGuide = binding.showThroughWallGuide;
+                        }
+                        else
+                        {
+                            steps[binding.stepIndex].waypointTarget = null;
+                            steps[binding.stepIndex].showThroughWallGuide = false;
+                        }
+
+                        string guideState = binding.enableWaypointGuide ? "有導引目標" : "無導引目標";
+                        Debug.Log($"[ClassroomDeskRandomizer] 已連接目標桌「{targetDesk.name}」至模式 {binding.defectId} 步驟 {binding.stepIndex}（{guideState}）。");
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"[ClassroomDeskRandomizer] 模式 {binding.defectId} 的 Step Index ({binding.stepIndex}) 超出 TaskManager 步驟範圍（目前共 {steps?.Count ?? 0} 步），請先在 TaskManager 補齊步驟！");
+                    }
+                    break;
                 }
-                else
-                {
-                    Debug.LogWarning($"[ClassroomDeskRandomizer] Target Step Index ({targetStepIndex}) 超出 TaskManager 步驟範圍（目前共 {steps?.Count ?? 0} 步）。");
-                }
-                break;
+            }
+
+            if (!foundProfile)
+            {
+                Debug.LogWarning($"[ClassroomDeskRandomizer] TaskManager 中找不到 Defect Id = {binding.defectId} 的 TaskProfile，請先在 TaskManager 新增該模式設定檔！");
             }
         }
 
@@ -344,8 +426,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
         int interactableLayer,
         DeskAutoDialogueConfig dialogueConfig,
         string emergencyFallbackLine,
-        TaskManager taskMgr,
-        int completeStepIndex,
+        bool isTargetDesk,
         bool isEditorPreview)
     {
         if (deskObj == null) return;
@@ -355,7 +436,6 @@ public class ClassroomDeskRandomizer : MonoBehaviour
             SetLayerRecursively(deskObj, interactableLayer);
         }
 
-        // 移除子物件上可能干擾射線的重複 InteractableObject
         InteractableObject[] childInteractables = deskObj.GetComponentsInChildren<InteractableObject>(true);
         for (int i = 0; i < childInteractables.Length; i++)
         {
@@ -417,11 +497,10 @@ public class ClassroomDeskRandomizer : MonoBehaviour
                 interactable.onInteract.AddListener(trigger.TriggerDialogue);
             }
 
-            if (taskMgr != null && completeStepIndex >= 0)
+            if (isTargetDesk && !HasPersistentTaskCompletionListener(trigger.onDialogueFinished))
             {
-                int stepCopy = completeStepIndex;
-                TaskManager capturedTaskMgr = taskMgr;
-                trigger.onDialogueFinished.AddListener(() => capturedTaskMgr.CompleteSpecificStep(stepCopy));
+                trigger.onDialogueFinished.RemoveListener(CompleteDeskTaskForActiveDefect);
+                trigger.onDialogueFinished.AddListener(CompleteDeskTaskForActiveDefect);
             }
         }
 #if UNITY_EDITOR
@@ -433,13 +512,13 @@ public class ClassroomDeskRandomizer : MonoBehaviour
             }
             UnityEventTools.AddVoidPersistentListener(interactable.onInteract, trigger.TriggerDialogue);
 
-            if (taskMgr != null && completeStepIndex >= 0)
+            for (int i = trigger.onDialogueFinished.GetPersistentEventCount() - 1; i >= 0; i--)
             {
-                for (int i = trigger.onDialogueFinished.GetPersistentEventCount() - 1; i >= 0; i--)
-                {
-                    UnityEventTools.RemovePersistentListener(trigger.onDialogueFinished, i);
-                }
-                UnityEventTools.AddIntPersistentListener(trigger.onDialogueFinished, taskMgr.CompleteSpecificStep, completeStepIndex);
+                UnityEventTools.RemovePersistentListener(trigger.onDialogueFinished, i);
+            }
+            if (isTargetDesk)
+            {
+                UnityEventTools.AddVoidPersistentListener(trigger.onDialogueFinished, CompleteDeskTaskForActiveDefect);
             }
 
             EditorUtility.SetDirty(interactable);
@@ -457,6 +536,21 @@ public class ClassroomDeskRandomizer : MonoBehaviour
         {
             if (unityEvent.GetPersistentTarget(i) == targetTrigger &&
                 unityEvent.GetPersistentMethodName(i) == nameof(DialogueTrigger.TriggerDialogue))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool HasPersistentTaskCompletionListener(UnityEvent unityEvent)
+    {
+        if (unityEvent == null) return false;
+        int count = unityEvent.GetPersistentEventCount();
+        for (int i = 0; i < count; i++)
+        {
+            if (unityEvent.GetPersistentTarget(i) == this &&
+                unityEvent.GetPersistentMethodName(i) == nameof(CompleteDeskTaskForActiveDefect))
             {
                 return true;
             }
