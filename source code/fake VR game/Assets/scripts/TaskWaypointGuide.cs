@@ -31,8 +31,10 @@ public class TaskWaypointGuide : MonoBehaviour
     [Header("手動覆寫目標（選填，優先權高於 TaskManager）")]
     public Transform manualOverrideTarget;
 
+    private Canvas parentCanvas;
     private RectTransform canvasRect;
     private float targetAlpha = 0f;
+    private bool wasVisibleLastFrame = false;
 
     void Awake()
     {
@@ -43,18 +45,33 @@ public class TaskWaypointGuide : MonoBehaviour
         }
         Instance = this;
 
-        if (markerRect != null)
-        {
-            Canvas rootCanvas = markerRect.GetComponentInParent<Canvas>();
-            if (rootCanvas != null)
-                canvasRect = rootCanvas.GetComponent<RectTransform>();
-        }
+        CacheCanvasReferences();
 
         if (markerCanvasGroup != null)
         {
             markerCanvasGroup.alpha = 0f;
             markerCanvasGroup.blocksRaycasts = false;
             markerCanvasGroup.interactable = false;
+        }
+    }
+
+    void Start()
+    {
+        if (mainCamera == null)
+            mainCamera = Camera.main;
+
+        CacheCanvasReferences();
+    }
+
+    private void CacheCanvasReferences()
+    {
+        if (markerRect != null && parentCanvas == null)
+        {
+            parentCanvas = markerRect.GetComponentInParent<Canvas>();
+            if (parentCanvas != null)
+            {
+                canvasRect = parentCanvas.GetComponent<RectTransform>();
+            }
         }
     }
 
@@ -74,6 +91,8 @@ public class TaskWaypointGuide : MonoBehaviour
 
     private void UpdateWaypointProjection()
     {
+        if (mainCamera == null) mainCamera = Camera.main;
+        if (parentCanvas == null || canvasRect == null) CacheCanvasReferences();
         if (mainCamera == null || markerRect == null || canvasRect == null) return;
 
         Transform activeTarget = ResolveCurrentTarget();
@@ -81,6 +100,7 @@ public class TaskWaypointGuide : MonoBehaviour
         if (!isGuideMasterEnabled || activeTarget == null || Time.timeScale == 0f)
         {
             targetAlpha = 0f;
+            wasVisibleLastFrame = false;
             ApplySmoothAlpha();
             return;
         }
@@ -93,21 +113,115 @@ public class TaskWaypointGuide : MonoBehaviour
         }
 
         // 靠近目標時自動淡出，讓玩家看清物體並對準準心
-        targetAlpha = (distance <= hideNearDistance) ? 0f : 1f;
+        bool shouldShow = distance > hideNearDistance;
+        targetAlpha = shouldShow ? 1f : 0f;
         ApplySmoothAlpha();
 
-        // 2. 將 3D 世界座標轉換為螢幕座標
-        Vector3 screenPos = mainCamera.WorldToScreenPoint(activeTarget.position);
+        // 剛顯示時刷新一次距離文字網格，確保 World Space 模式下字體清晰
+        if (shouldShow && !wasVisibleLastFrame && distanceText != null)
+        {
+            distanceText.UpdateMeshPadding();
+            distanceText.ForceMeshUpdate(true, true);
+        }
+        wasVisibleLastFrame = shouldShow;
+
+        // 2. 依據目前 Canvas 渲染模式選擇對應的投影演算法
+        if (parentCanvas.renderMode == RenderMode.WorldSpace)
+        {
+            ProjectOntoWorldSpaceVRCanvas(activeTarget.position);
+        }
+        else
+        {
+            ProjectOntoOverlayCanvas(activeTarget.position);
+        }
+    }
+
+    /// <summary>
+    /// VR 雙眼分屏模式：直接從雙眼中心節點將 3D 目標投射到 1920x1080 世界空間畫布平面上，
+    /// 不受 Camera.rect 半屏寬度與 FOV 影響，且自動限制在單眼可視安全框內
+    /// </summary>
+    private void ProjectOntoWorldSpaceVRCanvas(Vector3 targetWorldPos)
+    {
+        Transform eyeCenter = canvasRect.parent != null ? canvasRect.parent : mainCamera.transform;
+        Vector3 dirInEyeSpace = eyeCenter.InverseTransformPoint(targetWorldPos);
+
+        float halfW = Mathf.Max(100f, (canvasRect.rect.width * 0.5f) - screenEdgeMargin);
+        float halfH = Mathf.Max(100f, (canvasRect.rect.height * 0.5f) - screenEdgeMargin);
+
+        float planeZ = Mathf.Max(0.05f, canvasRect.localPosition.z);
+        float scaleX = Mathf.Max(0.00001f, canvasRect.localScale.x);
+        float scaleY = Mathf.Max(0.00001f, canvasRect.localScale.y);
+
+        bool isBehind = dirInEyeSpace.z <= 0.01f;
+        Vector2 projectedCanvasPos;
+
+        if (!isBehind)
+        {
+            // 計算視線射線與前方浮動 HUD 平面的交點，並換算為 1920x1080 局部像素座標
+            float t = planeZ / dirInEyeSpace.z;
+            projectedCanvasPos = new Vector2(
+                (dirInEyeSpace.x * t) / scaleX,
+                (dirInEyeSpace.y * t) / scaleY
+            );
+        }
+        else
+        {
+            // 目標在背後時，依 3D 空間中的左右上下方位推向畫布邊緣
+            Vector2 xyDir = new Vector2(dirInEyeSpace.x, dirInEyeSpace.y);
+            if (xyDir.sqrMagnitude < 0.0001f) xyDir = Vector2.down;
+            projectedCanvasPos = xyDir.normalized * Mathf.Max(halfW, halfH) * 2f;
+        }
+
+        bool isOffScreen = isBehind
+                           || Mathf.Abs(projectedCanvasPos.x) > halfW
+                           || Mathf.Abs(projectedCanvasPos.y) > halfH;
+
+        if (isOffScreen)
+        {
+            Vector2 dirFromCenter = projectedCanvasPos.normalized;
+            if (dirFromCenter.sqrMagnitude < 0.001f) dirFromCenter = Vector2.down;
+
+            float factorX = Mathf.Abs(dirFromCenter.x) > 0.001f ? halfW / Mathf.Abs(dirFromCenter.x) : float.MaxValue;
+            float factorY = Mathf.Abs(dirFromCenter.y) > 0.001f ? halfH / Mathf.Abs(dirFromCenter.y) : float.MaxValue;
+            float factor = Mathf.Min(factorX, factorY);
+
+            projectedCanvasPos = dirFromCenter * factor;
+
+            if (directionArrow != null)
+            {
+                float angle = Mathf.Atan2(dirFromCenter.y, dirFromCenter.x) * Mathf.Rad2Deg;
+                directionArrow.localRotation = Quaternion.Euler(0f, 0f, angle + 90f);
+            }
+        }
+        else
+        {
+            if (directionArrow != null)
+            {
+                directionArrow.localRotation = Quaternion.identity;
+            }
+        }
+
+        markerRect.anchoredPosition = projectedCanvasPos;
+
+        // 微幅浮於底板前方，避免在 3D 空間中與其他 UI 元件發生深度重疊閃爍
+        Vector3 lp = markerRect.localPosition;
+        markerRect.localPosition = new Vector3(lp.x, lp.y, -2f);
+    }
+
+    /// <summary>
+    /// 一般平面 / 觸屏模式：使用全螢幕 ScreenSpaceOverlay 投影
+    /// </summary>
+    private void ProjectOntoOverlayCanvas(Vector3 targetWorldPos)
+    {
+        Vector3 screenPos = mainCamera.WorldToScreenPoint(targetWorldPos);
         bool isBehindCamera = screenPos.z < 0f;
 
-        // 若目標在攝影機背後，反轉螢幕座標使其推向畫面邊緣
         if (isBehindCamera)
         {
             screenPos.x = Screen.width - screenPos.x;
             screenPos.y = Screen.height - screenPos.y;
         }
 
-        // 3. 限制標記在螢幕安全邊界內（畫面外吸附邊緣指引）
         float minX = screenEdgeMargin;
         float maxX = Screen.width - screenEdgeMargin;
         float minY = screenEdgeMargin;
@@ -127,7 +241,6 @@ public class TaskWaypointGuide : MonoBehaviour
             float halfW = (maxX - minX) * 0.5f;
             float halfH = (maxY - minY) * 0.5f;
 
-            // 沿方向向量投射到螢幕安全矩形邊框上
             float scaleX = Mathf.Abs(dirFromCenter.x) > 0.001f ? halfW / Mathf.Abs(dirFromCenter.x) : float.MaxValue;
             float scaleY = Mathf.Abs(dirFromCenter.y) > 0.001f ? halfH / Mathf.Abs(dirFromCenter.y) : float.MaxValue;
             float scale = Mathf.Min(scaleX, scaleY);
@@ -136,7 +249,6 @@ public class TaskWaypointGuide : MonoBehaviour
             clampedScreenPos.x = edgePos.x;
             clampedScreenPos.y = edgePos.y;
 
-            // 旋轉箭頭指向目標所在方位
             if (directionArrow != null)
             {
                 float angle = Mathf.Atan2(dirFromCenter.y, dirFromCenter.x) * Mathf.Rad2Deg;
@@ -145,14 +257,12 @@ public class TaskWaypointGuide : MonoBehaviour
         }
         else
         {
-            // 目標已在視野內時，箭頭朝正下方指著目標物件
             if (directionArrow != null)
             {
                 directionArrow.localRotation = Quaternion.identity;
             }
         }
 
-        // 4. 換算為 Canvas 局部座標並套用
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, clampedScreenPos, null, out Vector2 localPoint))
         {
             markerRect.anchoredPosition = localPoint;

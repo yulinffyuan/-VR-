@@ -241,8 +241,12 @@ public class DialogueManager : MonoBehaviour
         // 恢復正常縮放並保持 alpha = 1f（不切換 SetActive，避免破壞 CanvasRenderer 頂點通道）
         dialogueCanvasGroup.alpha = 1f;
         if (dialogueRect == null) dialogueRect = dialogueCanvasGroup.GetComponent<RectTransform>();
-        if (dialogueRect != null) dialogueRect.localScale = Vector3.one;
-
+        if (dialogueRect != null)
+        {
+            dialogueRect.localScale = GameModeManager.Instance != null
+                ? GameModeManager.Instance.GetDialoguePanelTargetScale()
+                : Vector3.one;
+        }
         PrepareWorldSpaceTMP();
 
         onDialogueCompleteCallback = onComplete;

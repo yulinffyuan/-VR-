@@ -5,8 +5,9 @@ using UnityEngine.EventSystems;
 
 public class MagicWindowCamera : MonoBehaviour
 {
-    private GameObject yawContainer;
-    private GameObject gyroContainer;
+    private GameObject yawContainer;   // 外層：負責右蘑菇頭 / 方向鍵 / 觸控的水平轉向 (Yaw)
+    private GameObject gyroContainer;  // 中層：負責手機陀螺儀三軸姿態 (保留自然歪斜)
+    private GameObject pitchContainer; // 內層：負責右蘑菇頭 / 方向鍵 / 觸控的上下抬頭 (Pitch)，同步帶動雙眼與 VR UI
 
     [Header("輸入綁定")]
     public InputActionReference recenterAction;
@@ -27,6 +28,7 @@ public class MagicWindowCamera : MonoBehaviour
     private float currentTouchSensitivity;
     private float gyroSensitivity = 1.0f;
     private bool isTouchEnabled = false;
+    private bool isDebugMode = false;
 
     private float joystickYaw = 0f;
     private float joystickPitch = 0f;
@@ -41,22 +43,47 @@ public class MagicWindowCamera : MonoBehaviour
     private static extern void RequestWebDeviceOrientation();
 #endif
 
+    void Awake()
+    {
+        // 在 Awake 階段就先建立好三層視角容器，確保 GameModeManager 建立右眼相機與 VR Canvas 時不會掛錯父節點
+        EnsureCameraRig();
+    }
+
     void Start()
     {
         RefreshSettings();
+        EnsureCameraRig();
+        TryInitializeAttitudeSensor();
+    }
+
+    /// <summary>
+    /// 建立並回傳最內層的視角基準節點（供 GameModeManager 掛載右眼相機與 VR 世界畫布）
+    /// </summary>
+    public Transform EnsureCameraRig()
+    {
+        if (pitchContainer != null)
+            return pitchContainer.transform;
+
+        Transform originalParent = transform.parent;
+        Vector3 worldPos = transform.position;
 
         yawContainer = new GameObject("YawContainer");
-        yawContainer.transform.position = transform.position;
-        yawContainer.transform.parent = transform.parent;
+        yawContainer.transform.position = worldPos;
+        yawContainer.transform.SetParent(originalParent, true);
 
         gyroContainer = new GameObject("GyroContainer");
-        gyroContainer.transform.position = transform.position;
-        gyroContainer.transform.parent = yawContainer.transform;
+        gyroContainer.transform.position = worldPos;
+        gyroContainer.transform.SetParent(yawContainer.transform, true);
 
-        transform.SetParent(gyroContainer.transform);
+        pitchContainer = new GameObject("PitchContainer");
+        pitchContainer.transform.position = worldPos;
+        pitchContainer.transform.SetParent(gyroContainer.transform, true);
+
+        transform.SetParent(pitchContainer.transform, false);
         transform.localPosition = Vector3.zero;
+        transform.localRotation = Quaternion.identity;
 
-        TryInitializeAttitudeSensor();
+        return pitchContainer.transform;
     }
 
     private void TryInitializeAttitudeSensor()
@@ -81,6 +108,7 @@ public class MagicWindowCamera : MonoBehaviour
         currentTouchSensitivity = touchSensitivity * joySens;
         gyroSensitivity = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
         isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
     }
 
     private void OnRecenterPerformed(InputAction.CallbackContext ctx)
@@ -96,7 +124,9 @@ public class MagicWindowCamera : MonoBehaviour
             recenterAction.action.performed += OnRecenterPerformed;
         }
         if (fineTuneAction != null && fineTuneAction.action != null)
+        {
             fineTuneAction.action.Enable();
+        }
     }
 
     void OnDisable()
@@ -107,13 +137,16 @@ public class MagicWindowCamera : MonoBehaviour
             recenterAction.action.Disable();
         }
         if (fineTuneAction != null && fineTuneAction.action != null)
+        {
             fineTuneAction.action.Disable();
+        }
     }
 
     void Update()
     {
+        EnsureCameraRig();
+
 #if UNITY_WEBGL && !UNITY_EDITOR
-        // iOS Safari 需在使用者首次觸碰/點擊螢幕時觸發感測器權限授權
         if (!webPermissionRequested &&
             ((Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame) ||
              (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)))
@@ -122,18 +155,17 @@ public class MagicWindowCamera : MonoBehaviour
             RequestWebDeviceOrientation();
         }
 #endif
-        // 1. WebGL 瀏覽器常在頁面載入數幀後才派發首筆感測器事件，持續檢查並啟用
         if (!sensorInitialized)
         {
             TryInitializeAttitudeSensor();
         }
 
+        // 1. 處理陀螺儀硬體姿態（保留人類轉頭時的自然歪斜）
         if (AttitudeSensor.current != null)
         {
             Quaternion deviceAttitude = AttitudeSensor.current.attitude.ReadValue();
-
-            // 確認瀏覽器已回傳非零有效四元數（避免尚未收到數據前就用 identity 錯誤校正）
             bool hasValidData = Mathf.Abs(deviceAttitude.x) + Mathf.Abs(deviceAttitude.y) + Mathf.Abs(deviceAttitude.z) > 0.001f;
+
             if (hasValidData && !hasCalibratedInitialPose)
             {
                 hasCalibratedInitialPose = true;
@@ -145,7 +177,6 @@ public class MagicWindowCamera : MonoBehaviour
                 Quaternion rawGyro = new Quaternion(deviceAttitude.x, deviceAttitude.y, -deviceAttitude.z, -deviceAttitude.w);
                 Quaternion landscapeRot = Quaternion.Euler(90f, 0f, landscapeZOffset);
                 Quaternion orientedGyro = landscapeRot * rawGyro;
-
                 Quaternion calibratedGyro = gyroCalibrationOffset * orientedGyro;
 
                 if (Mathf.Abs(gyroSensitivity - 1.0f) > 0.01f)
@@ -159,39 +190,76 @@ public class MagicWindowCamera : MonoBehaviour
 
         if (Time.timeScale == 0f) return;
 
-        // 2. 處理搖桿微調
-        Vector2 finalInput = Vector2.zero;
-        if (fineTuneAction != null)
+        // 2. 處理右蘑菇頭微調與除錯模式方向鍵（累加機制 ＋ 硬體直接備援）
+        Vector2 stickInput = Vector2.zero;
+        if (fineTuneAction != null && fineTuneAction.action != null)
         {
-            finalInput = fineTuneAction.action.ReadValue<Vector2>();
+            if (!fineTuneAction.action.enabled) fineTuneAction.action.Enable();
+            stickInput = fineTuneAction.action.ReadValue<Vector2>();
         }
 
+        // 硬體直接備援：若 InputAction 未觸發（常見於網頁版藍牙手把），直接讀取 Gamepad.rightStick
+        if (stickInput.sqrMagnitude < 0.001f && Gamepad.current != null)
+        {
+            stickInput = Gamepad.current.rightStick.ReadValue();
+        }
+
+        Vector2 keyInput = Vector2.zero;
+        bool allowDebugKeys = isDebugMode;
+#if UNITY_EDITOR
+        allowDebugKeys = true;
+#endif
+        if (allowDebugKeys && Keyboard.current != null)
+        {
+            if (Keyboard.current.upArrowKey.isPressed) keyInput.y += 1f;
+            if (Keyboard.current.downArrowKey.isPressed) keyInput.y -= 1f;
+            if (Keyboard.current.leftArrowKey.isPressed) keyInput.x -= 1f;
+            if (Keyboard.current.rightArrowKey.isPressed) keyInput.x += 1f;
+        }
+
+        Vector2 finalInput = Vector2.ClampMagnitude(stickInput + keyInput, 1f);
         if (finalInput.sqrMagnitude > 0.01f)
         {
-            ApplyInputDelta(finalInput.x * currentFineTuneSpeed * Time.deltaTime, finalInput.y * currentFineTuneSpeed * Time.deltaTime);
+            ApplyInputDelta(
+                finalInput.x * currentFineTuneSpeed * Time.deltaTime,
+                finalInput.y * currentFineTuneSpeed * Time.deltaTime
+            );
         }
 
-        // 3. 處理觸控滑動
+        // 3. 處理觸控滑動（僅在勾選觸屏模式時啟用，支援多點觸控）
         if (isTouchEnabled)
         {
             HandleDirectTouch();
         }
 
+        // 4. 套用水平與俯仰轉向（PitchContainer 同時包含左右眼與 VR UI，確保雙眼完全同步）
         yawContainer.transform.localRotation = Quaternion.Euler(0f, joystickYaw, 0f);
-        transform.localRotation = Quaternion.Euler(joystickPitch, 0f, 0f);
+        pitchContainer.transform.localRotation = Quaternion.Euler(joystickPitch, 0f, 0f);
     }
 
     private void HandleDirectTouch()
     {
         if (Touchscreen.current != null && Touchscreen.current.touches.Count > 0)
         {
-            var touch = Touchscreen.current.touches[0];
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touch.touchId.ReadValue()))
-                return;
-
-            if (touch.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
+            for (int i = 0; i < Touchscreen.current.touches.Count; i++)
             {
-                ApplyInputDelta(touch.delta.ReadValue().x * currentTouchSensitivity, touch.delta.ReadValue().y * currentTouchSensitivity);
+                var touch = Touchscreen.current.touches[i];
+                if (!touch.press.isPressed) continue;
+
+                int touchId = touch.touchId.ReadValue();
+                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touchId))
+                    continue;
+
+                Vector2 startPos = touch.startPosition.ReadValue();
+                if (startPos.x < Screen.width * 0.45f)
+                    continue;
+
+                if (touch.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
+                {
+                    Vector2 delta = touch.delta.ReadValue();
+                    ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
+                }
+                break;
             }
         }
         else if (Mouse.current != null && Mouse.current.leftButton.isPressed)
@@ -199,7 +267,8 @@ public class MagicWindowCamera : MonoBehaviour
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return;
 
-            ApplyInputDelta(Mouse.current.delta.ReadValue().x * currentTouchSensitivity, Mouse.current.delta.ReadValue().y * currentTouchSensitivity);
+            Vector2 delta = Mouse.current.delta.ReadValue();
+            ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
         }
     }
 

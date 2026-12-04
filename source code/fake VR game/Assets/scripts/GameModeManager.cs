@@ -1,6 +1,7 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 using UnityEngine.Rendering.Universal;
 using TMPro;
 
@@ -8,7 +9,15 @@ public class GameModeManager : MonoBehaviour
 {
     public static GameModeManager Instance { get; private set; }
 
-    [Header("核心場景物件參考")]
+    private struct PanelSnapshot
+    {
+        public bool captured;
+        public Vector2 anchoredPos;
+        public Vector2 sizeDelta;
+        public Vector3 localScale;
+    }
+
+    [Header("核心場景物件參考（遊戲場景由 Inspector 綁定，選單場景會自動偵測）")]
     public Camera mainCamera;
     [Tooltip("包含準心、任務指引與對話框的主 Canvas")]
     public Canvas mainCanvas;
@@ -22,46 +31,231 @@ public class GameModeManager : MonoBehaviour
     [Header("VR 雙眼分屏與空間 UI 參數")]
     [Tooltip("人眼瞳距的一半（預設 0.032m = 兩眼間距 6.4cm）")]
     public float halfEyeDistance = 0.032f;
-    [Tooltip("懸浮距離設為 0.45m（小於玩家碰撞半徑 0.5m），可防止貼牆時對話框被模型擋住")]
+    [Tooltip("遊戲內懸浮距離（0.45m 小於碰撞半徑，防止貼牆穿模）")]
     public float vrCanvasDistance = 0.45f;
+    [Tooltip("主選單與障礙選擇選單的懸浮距離（稍遠一點閱讀更舒適）")]
+    public float vrMenuCanvasDistance = 0.55f;
+
+    [Header("VR 專屬：對話框 (DialoguePanel) 大小與位置微調（不影響觸屏模式）")]
+    [Tooltip("留空會自動在主 Canvas 下尋找名為 DialoguePanel 的物件")]
+    public RectTransform dialoguePanel;
+    [Tooltip("VR 模式下對話框的整體縮放倍率（建議 1.15 ~ 1.35，放大文字更易閱讀）")]
+    [Range(0.5f, 2.0f)]
+    public float vrDialogueScale = 1.2f;
+    [Tooltip("VR 模式下對話框的位置偏移（例如 Y 設為 35 可讓視線不用壓太低）")]
+    public Vector2 vrDialoguePosOffset = new Vector2(0f, 35f);
+    [Tooltip("VR 模式下對話框的指定寬高（設為 0 則沿用原本平面模式的寬高）")]
+    public Vector2 vrDialogueSizeOverride = Vector2.zero;
+
+    [Header("VR 專屬：任務指引 (TaskGuidancePanel) 大小與位置微調（不影響觸屏模式）")]
+    [Tooltip("留空會自動在主 Canvas 下尋找名為 TaskGuidancePanel 的物件")]
+    public RectTransform taskGuidancePanel;
+    [Tooltip("VR 模式下任務面板的整體縮放倍率（建議 1.1 ~ 1.3）")]
+    [Range(0.5f, 2.0f)]
+    public float vrTaskPanelScale = 1.15f;
+    [Tooltip("VR 模式下任務面板的位置偏移（例如 X 設為 55 可避開 VR 鏡片左側邊緣模糊區）")]
+    public Vector2 vrTaskPanelPosOffset = new Vector2(55f, 0f);
+    [Tooltip("VR 模式下任務面板的指定寬度（設為 0 則沿用原本寬度，高度仍依內容自動伸縮）")]
+    public float vrTaskPanelWidthOverride = 0f;
 
     private Camera rightEyeCamera;
+    private GameObject menuEyeRig;
     private Transform originalCanvasParent;
     private Coroutine rebuildCoroutine;
     private bool isVRModeActive = false;
+
+    private PanelSnapshot dialogueSnapshot;
+    private PanelSnapshot taskSnapshot;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void EnsurePersistentManager()
+    {
+        if (Instance == null)
+        {
+            GameObject host = new GameObject("[GameModeManager_Persistent]");
+            DontDestroyOnLoad(host);
+            host.AddComponent<GameModeManager>();
+        }
+    }
 
     void Awake()
     {
         if (Instance != null && Instance != this)
         {
-            Destroy(gameObject);
+            Instance.AbsorbSceneReferences(this);
+            Destroy(this);
             return;
         }
-        Instance = this;
 
-        if (mainCanvas != null)
-            originalCanvasParent = mainCanvas.transform.parent;
+        if (GetComponents<Component>().Length > 2)
+        {
+            GameObject host = new GameObject("[GameModeManager_Persistent]");
+            DontDestroyOnLoad(host);
+            GameModeManager persistent = host.AddComponent<GameModeManager>();
+            persistent.AbsorbSceneReferences(this);
+            Destroy(this);
+            return;
+        }
+
+        Instance = this;
+        transform.SetParent(null);
+        DontDestroyOnLoad(gameObject);
+    }
+
+    void OnEnable()
+    {
+        if (Instance == this)
+            SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    void OnDisable()
+    {
+        if (Instance == this)
+            SceneManager.sceneLoaded -= OnSceneLoaded;
     }
 
     void Start()
     {
-        if (mainCamera == null) mainCamera = Camera.main;
+        if (Instance != this) return;
+        BindCurrentSceneDefaults();
+        CaptureSubPanelSnapshots();
         ApplyCurrentModes();
     }
 
-    void OnDestroy()
+    // 支援在 Play 執行期間直接於 Inspector 拖曳調整 VR 面板大小與位置並即時預覽
+    void OnValidate()
     {
-        if (Instance == this)
-            Instance = null;
+        if (Application.isPlaying && Instance == this && isVRModeActive)
+        {
+            ApplyVRSubPanelOverrides();
+            RebuildAllTMPTexts();
+        }
+    }
+
+    private void AbsorbSceneReferences(GameModeManager sceneMgr)
+    {
+        halfEyeDistance = sceneMgr.halfEyeDistance;
+        vrCanvasDistance = sceneMgr.vrCanvasDistance;
+        vrMenuCanvasDistance = sceneMgr.vrMenuCanvasDistance;
+
+        vrDialogueScale = sceneMgr.vrDialogueScale;
+        vrDialoguePosOffset = sceneMgr.vrDialoguePosOffset;
+        vrDialogueSizeOverride = sceneMgr.vrDialogueSizeOverride;
+
+        vrTaskPanelScale = sceneMgr.vrTaskPanelScale;
+        vrTaskPanelPosOffset = sceneMgr.vrTaskPanelPosOffset;
+        vrTaskPanelWidthOverride = sceneMgr.vrTaskPanelWidthOverride;
+
+        mainCamera = sceneMgr.mainCamera != null ? sceneMgr.mainCamera : Camera.main;
+        mainCanvas = sceneMgr.mainCanvas != null ? sceneMgr.mainCanvas : FindPrimarySceneCanvas();
+        touchUICanvas = sceneMgr.touchUICanvas;
+        cameraScript = sceneMgr.cameraScript;
+        playerScript = sceneMgr.playerScript;
+
+        dialoguePanel = sceneMgr.dialoguePanel;
+        taskGuidancePanel = sceneMgr.taskGuidancePanel;
+        dialogueSnapshot.captured = false;
+        taskSnapshot.captured = false;
+
+        rightEyeCamera = null;
+        menuEyeRig = null;
+        originalCanvasParent = mainCanvas != null ? mainCanvas.transform.parent : null;
+
+        BindCurrentSceneDefaults();
+        CaptureSubPanelSnapshots();
+        ApplyCurrentModes();
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        rightEyeCamera = null;
+        menuEyeRig = null;
+        dialoguePanel = null;
+        taskGuidancePanel = null;
+        dialogueSnapshot.captured = false;
+        taskSnapshot.captured = false;
+
+        BindCurrentSceneDefaults();
+        CaptureSubPanelSnapshots();
+        ApplyCurrentModes();
+
+        if (rebuildCoroutine != null) StopCoroutine(rebuildCoroutine);
+        rebuildCoroutine = StartCoroutine(DelayedSceneVRRefresh());
+    }
+
+    private void BindCurrentSceneDefaults()
+    {
+        if (mainCamera == null)
+            mainCamera = Camera.main;
+
+        if (mainCanvas == null)
+        {
+            mainCanvas = FindPrimarySceneCanvas();
+            originalCanvasParent = mainCanvas != null ? mainCanvas.transform.parent : null;
+        }
+
+        if (mainCanvas != null)
+        {
+            if (dialoguePanel == null)
+            {
+                Transform foundDialogue = mainCanvas.transform.Find("DialoguePanel");
+                if (foundDialogue != null) dialoguePanel = foundDialogue.GetComponent<RectTransform>();
+            }
+
+            if (taskGuidancePanel == null)
+            {
+                Transform foundTask = mainCanvas.transform.Find("TaskGuidancePanel");
+                if (foundTask != null) taskGuidancePanel = foundTask.GetComponent<RectTransform>();
+            }
+        }
+    }
+
+    private void CaptureSubPanelSnapshots()
+    {
+        if (!dialogueSnapshot.captured && dialoguePanel != null)
+        {
+            Vector3 currentScale = dialoguePanel.localScale;
+            dialogueSnapshot = new PanelSnapshot
+            {
+                captured = true,
+                anchoredPos = dialoguePanel.anchoredPosition,
+                sizeDelta = dialoguePanel.sizeDelta,
+                localScale = currentScale.sqrMagnitude > 0.001f ? currentScale : Vector3.one
+            };
+        }
+
+        if (!taskSnapshot.captured && taskGuidancePanel != null)
+        {
+            Vector3 currentScale = taskGuidancePanel.localScale;
+            taskSnapshot = new PanelSnapshot
+            {
+                captured = true,
+                anchoredPos = taskGuidancePanel.anchoredPosition,
+                sizeDelta = taskGuidancePanel.sizeDelta,
+                localScale = currentScale.sqrMagnitude > 0.001f ? currentScale : Vector3.one
+            };
+        }
+    }
+
+    private Canvas FindPrimarySceneCanvas()
+    {
+        Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < canvases.Length; i++)
+        {
+            Canvas c = canvases[i];
+            if (c != null && c.isRootCanvas && c.name != "TouchUICanvas" && c.GetComponent<TouchUIManager>() == null)
+            {
+                return c;
+            }
+        }
+        return canvases.Length > 0 ? canvases[0] : null;
     }
 
     void LateUpdate()
     {
-        // 在 VR 雙眼分屏模式下，確保左右眼相機的瞳距偏移與 FOV（如 K 他命/蘑菇變焦）保持完全同步
         if (isVRModeActive && mainCamera != null && rightEyeCamera != null && rightEyeCamera.gameObject.activeSelf)
         {
             Vector3 basePos = mainCamera.transform.localPosition;
-            // 若其他特效腳本（如 VisualEffectManager）重置了 localPosition.x，自動補回左眼偏移
             if (Mathf.Abs(basePos.x + halfEyeDistance) > 0.001f)
             {
                 basePos.x -= halfEyeDistance;
@@ -78,8 +272,20 @@ public class GameModeManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 供 DialogueManager 在開啟對話時查詢當前模式應有的對話框目標縮放值
+    /// </summary>
+    public Vector3 GetDialoguePanelTargetScale()
+    {
+        Vector3 baseScale = dialogueSnapshot.captured ? dialogueSnapshot.localScale : Vector3.one;
+        return isVRModeActive ? baseScale * vrDialogueScale : baseScale;
+    }
+
     public void ApplyCurrentModes()
     {
+        BindCurrentSceneDefaults();
+        CaptureSubPanelSnapshots();
+
         isVRModeActive = PlayerPrefs.GetInt("VRMode", 0) == 1;
         bool isTouch = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
         bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
@@ -98,12 +304,14 @@ public class GameModeManager : MonoBehaviour
                 mainCamera.nearClipPlane = 0.05f;
                 SetupDualCameraVR(true);
                 SetupCanvasForVR();
+                ApplyVRSubPanelOverrides();
             }
             else
             {
                 mainCamera.nearClipPlane = 0.1f;
                 SetupDualCameraVR(false);
                 SetupCanvasForFlatScreen();
+                RestoreFlatScreenSubPanels();
             }
         }
 
@@ -116,7 +324,77 @@ public class GameModeManager : MonoBehaviour
         if (rebuildCoroutine != null) StopCoroutine(rebuildCoroutine);
         rebuildCoroutine = StartCoroutine(RebuildTextsNextFrame());
 
-        Debug.Log($"[GameModeManager] 模式已更新 -> VR雙眼分屏:{isVRModeActive}, 觸屏:{isTouch}, 開發者(鍵盤):{isDebug}");
+        Debug.Log($"[GameModeManager] 場景「{SceneManager.GetActiveScene().name}」模式套用 -> VR:{isVRModeActive}, 觸屏:{isTouch}, 開發者:{isDebug}");
+    }
+
+    private void ApplyVRSubPanelOverrides()
+    {
+        if (dialoguePanel != null && dialogueSnapshot.captured)
+        {
+            dialoguePanel.anchoredPosition = dialogueSnapshot.anchoredPos + vrDialoguePosOffset;
+            dialoguePanel.sizeDelta = new Vector2(
+                vrDialogueSizeOverride.x > 10f ? vrDialogueSizeOverride.x : dialogueSnapshot.sizeDelta.x,
+                vrDialogueSizeOverride.y > 10f ? vrDialogueSizeOverride.y : dialogueSnapshot.sizeDelta.y
+            );
+
+            bool isCurrentlyHidden = dialoguePanel.localScale.sqrMagnitude < 0.001f
+                                     && (DialogueManager.Instance == null || !DialogueManager.IsDialogueOpen);
+            if (!isCurrentlyHidden)
+            {
+                dialoguePanel.localScale = dialogueSnapshot.localScale * vrDialogueScale;
+            }
+        }
+
+        if (taskGuidancePanel != null && taskSnapshot.captured)
+        {
+            taskGuidancePanel.anchoredPosition = taskSnapshot.anchoredPos + vrTaskPanelPosOffset;
+            float targetWidth = vrTaskPanelWidthOverride > 10f ? vrTaskPanelWidthOverride : taskSnapshot.sizeDelta.x;
+            taskGuidancePanel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, targetWidth);
+            taskGuidancePanel.localScale = taskSnapshot.localScale * vrTaskPanelScale;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(taskGuidancePanel);
+        }
+    }
+
+    private void RestoreFlatScreenSubPanels()
+    {
+        if (dialoguePanel != null && dialogueSnapshot.captured)
+        {
+            dialoguePanel.anchoredPosition = dialogueSnapshot.anchoredPos;
+            dialoguePanel.sizeDelta = dialogueSnapshot.sizeDelta;
+
+            bool isCurrentlyHidden = dialoguePanel.localScale.sqrMagnitude < 0.001f
+                                     && (DialogueManager.Instance == null || !DialogueManager.IsDialogueOpen);
+            if (!isCurrentlyHidden)
+            {
+                dialoguePanel.localScale = dialogueSnapshot.localScale;
+            }
+        }
+
+        if (taskGuidancePanel != null && taskSnapshot.captured)
+        {
+            taskGuidancePanel.anchoredPosition = taskSnapshot.anchoredPos;
+            taskGuidancePanel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, taskSnapshot.sizeDelta.x);
+            taskGuidancePanel.localScale = taskSnapshot.localScale;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(taskGuidancePanel);
+        }
+    }
+
+    private Transform GetOrCreateEyeParent()
+    {
+        if (mainCamera == null) return null;
+
+        if (mainCamera.transform.parent != null)
+            return mainCamera.transform.parent;
+
+        if (menuEyeRig == null)
+        {
+            menuEyeRig = new GameObject("VREyeRig");
+            menuEyeRig.transform.position = mainCamera.transform.position;
+            menuEyeRig.transform.rotation = mainCamera.transform.rotation;
+            mainCamera.transform.SetParent(menuEyeRig.transform, true);
+        }
+
+        return menuEyeRig.transform;
     }
 
     private void SetupDualCameraVR(bool enable)
@@ -125,13 +403,13 @@ public class GameModeManager : MonoBehaviour
 
         if (enable)
         {
-            // 左眼負責螢幕左半邊 (X: 0 ~ 0.5)
+            Transform eyeParent = GetOrCreateEyeParent();
+
             mainCamera.rect = new Rect(0f, 0f, 0.5f, 1f);
             mainCamera.transform.localPosition = new Vector3(-halfEyeDistance, 0f, 0f);
             mainCamera.transform.localRotation = Quaternion.identity;
 
-            // 自動建立或啟用右眼相機，負責螢幕右半邊 (X: 0.5 ~ 1.0)
-            EnsureRightEyeCamera();
+            EnsureRightEyeCamera(eyeParent);
             if (rightEyeCamera != null)
             {
                 rightEyeCamera.gameObject.SetActive(true);
@@ -148,7 +426,6 @@ public class GameModeManager : MonoBehaviour
         }
         else
         {
-            // 恢復全螢幕單相機
             mainCamera.rect = new Rect(0f, 0f, 1f, 1f);
             mainCamera.transform.localPosition = Vector3.zero;
             mainCamera.transform.localRotation = Quaternion.identity;
@@ -158,13 +435,9 @@ public class GameModeManager : MonoBehaviour
         }
     }
 
-    private void EnsureRightEyeCamera()
+    private void EnsureRightEyeCamera(Transform eyeParent)
     {
-        if (rightEyeCamera != null || mainCamera == null) return;
-
-        Transform eyeParent = mainCamera.transform.parent != null
-            ? mainCamera.transform.parent
-            : mainCamera.transform;
+        if (rightEyeCamera != null || mainCamera == null || eyeParent == null) return;
 
         Transform existing = eyeParent.Find("RightEyeCamera");
         if (existing != null)
@@ -178,7 +451,6 @@ public class GameModeManager : MonoBehaviour
             rightEyeCamera = rightObj.AddComponent<Camera>();
         }
 
-        // 同步開啟 URP 後處理與 Opaque Texture，確保視知覺特效在右眼同步顯示
         var mainUrpData = mainCamera.GetUniversalAdditionalCameraData();
         var rightUrpData = rightEyeCamera.GetUniversalAdditionalCameraData();
         if (mainUrpData != null && rightUrpData != null)
@@ -209,20 +481,20 @@ public class GameModeManager : MonoBehaviour
                                             | AdditionalCanvasShaderChannels.Normal
                                             | AdditionalCanvasShaderChannels.Tangent;
 
-        Transform canvasParent = mainCamera.transform.parent != null
-            ? mainCamera.transform.parent
-            : mainCamera.transform;
+        Transform canvasParent = GetOrCreateEyeParent();
 
-        // 依單眼半屏視口比例動態計算縮放值，確保 1920x1080 UI 完整落在左右眼視野內不裁切
+        bool isMenuScene = (cameraScript == null && playerScript == null);
+        float targetDistance = isMenuScene ? vrMenuCanvasDistance : vrCanvasDistance;
+
         float halfScreenAspect = (Screen.height > 0) ? ((Screen.width * 0.5f) / Screen.height) : 0.888f;
-        float visibleHeight = 2f * vrCanvasDistance * Mathf.Tan(mainCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float visibleHeight = 2f * targetDistance * Mathf.Tan(mainCamera.fieldOfView * 0.5f * Mathf.Deg2Rad);
         float visibleWidthPerEye = visibleHeight * halfScreenAspect;
         float fittedScale = Mathf.Min((visibleWidthPerEye * 0.86f) / 1920f, (visibleHeight * 0.86f) / 1080f);
 
         RectTransform rect = mainCanvas.GetComponent<RectTransform>();
         rect.SetParent(canvasParent, false);
         rect.sizeDelta = new Vector2(1920f, 1080f);
-        rect.localPosition = new Vector3(0f, 0f, vrCanvasDistance);
+        rect.localPosition = new Vector3(0f, 0f, targetDistance);
         rect.localRotation = Quaternion.identity;
         rect.localScale = Vector3.one * fittedScale;
 
@@ -254,6 +526,17 @@ public class GameModeManager : MonoBehaviour
         mainCanvas.enabled = false;
         mainCanvas.enabled = true;
         Canvas.ForceUpdateCanvases();
+    }
+
+    private IEnumerator DelayedSceneVRRefresh()
+    {
+        yield return null;
+        if (isVRModeActive && mainCanvas != null)
+        {
+            SetupCanvasForVR();
+            ApplyVRSubPanelOverrides();
+        }
+        RebuildAllTMPTexts();
     }
 
     private IEnumerator RebuildTextsNextFrame()
