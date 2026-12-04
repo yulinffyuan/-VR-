@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
-using UnityEngine.EventSystems; // 必須引入事件系統，才能控制焦點
+using UnityEngine.EventSystems;
 
 public class MainMenuManager : MonoBehaviour
 {
@@ -10,48 +10,84 @@ public class MainMenuManager : MonoBehaviour
     public GameObject settingsPanel;
 
     [Header("搖桿焦點參考 (EventSystem)")]
-    public GameObject firstSelectedMainMenu; // 主選單的第一個焦點 (如：開始遊戲按鈕)
-    public GameObject firstSelectedSettings; // 設定選單的第一個焦點 (如：音量 Slider)
+    public GameObject firstSelectedMainMenu; // 主選單的第一個焦點 (如：Btn_Start)
+    public GameObject firstSelectedSettings; // 設定選單的第一個焦點 (如：Slider_Volume)
 
     [Header("設定選單 UI 參考")]
     public Slider volumeSlider;
     public Slider gyroSensitivitySlider;
     public Slider joystickSensitivitySlider;
-    public Toggle touchToggle;
-    public Toggle debugToggle;
+    public Toggle vrToggle;     // VR 模式 (雙眼左右分屏)
+    public Toggle touchToggle;  // 觸屏模式 (虛擬搖桿與觸控滑動)
+    public Toggle debugToggle;  // 開發者(電腦)模式 (開啟鍵盤輸入)
+
+    [Header("場景切換設定")]
+    [Tooltip("按下開始遊戲後載入的場景 Build Index（預設為 1）")]
+    public int nextSceneIndex = 1;
 
     void Start()
     {
-        // 確保初始狀態為主選單
-        ShowMainMenu();
-        // 載入玩家先前儲存的設定
+        Time.timeScale = 1f;
+
+        if (vrToggle != null)
+            vrToggle.onValueChanged.AddListener(OnVRToggleChanged);
+        if (touchToggle != null)
+            touchToggle.onValueChanged.AddListener(OnTouchToggleChanged);
+
         LoadSettings();
+        ShowMainMenu();
     }
 
-    // --- 面板切換與焦點控制 ---
+    void OnDestroy()
+    {
+        if (vrToggle != null)
+            vrToggle.onValueChanged.RemoveListener(OnVRToggleChanged);
+        if (touchToggle != null)
+            touchToggle.onValueChanged.RemoveListener(OnTouchToggleChanged);
+    }
+
+    private void OnVRToggleChanged(bool isOn)
+    {
+        if (isOn && touchToggle != null)
+            touchToggle.SetIsOnWithoutNotify(false);
+    }
+
+    private void OnTouchToggleChanged(bool isOn)
+    {
+        if (isOn && vrToggle != null)
+            vrToggle.SetIsOnWithoutNotify(false);
+    }
 
     public void ShowMainMenu()
     {
-        mainMenuPanel.SetActive(true);
-        settingsPanel.SetActive(false);
-        // 切換回主選單時，將搖桿焦點重新設定給「開始遊戲」按鈕
-        EventSystem.current.SetSelectedGameObject(firstSelectedMainMenu);
+        if (settingsPanel != null && settingsPanel.activeSelf)
+            SaveSettings();
+
+        if (mainMenuPanel != null) mainMenuPanel.SetActive(true);
+        if (settingsPanel != null) settingsPanel.SetActive(false);
+
+        SelectUIElement(firstSelectedMainMenu);
     }
 
     public void ShowSettings()
     {
-        mainMenuPanel.SetActive(false);
-        settingsPanel.SetActive(true);
-        // 切換到設定選單時，將搖桿焦點設定給第一個選項 (如：音量 Slider)
-        EventSystem.current.SetSelectedGameObject(firstSelectedSettings);
+        if (mainMenuPanel != null) mainMenuPanel.SetActive(false);
+        if (settingsPanel != null) settingsPanel.SetActive(true);
+
+        SelectUIElement(firstSelectedSettings);
     }
 
-    // --- 主選單功能 ---
+    private void SelectUIElement(GameObject target)
+    {
+        if (target == null || EventSystem.current == null) return;
+        EventSystem.current.SetSelectedGameObject(null);
+        EventSystem.current.SetSelectedGameObject(target);
+    }
 
     public void StartGame()
     {
-        SaveSettings(); // 開始前確保設定已儲存
-        SceneManager.LoadScene(2);
+        SaveSettings();
+        SceneManager.LoadScene(nextSceneIndex);
     }
 
     public void QuitGame()
@@ -60,28 +96,48 @@ public class MainMenuManager : MonoBehaviour
         Application.Quit();
     }
 
-    // --- 設定值儲存與讀取 (PlayerPrefs) ---
-
     public void SaveSettings()
     {
-        // 將 UI 上的數值儲存到 PlayerPrefs
-        PlayerPrefs.SetFloat("Volume", volumeSlider.value);
-        PlayerPrefs.SetFloat("GyroSensitivity", gyroSensitivitySlider.value);
-        PlayerPrefs.SetFloat("JoystickSensitivity", joystickSensitivitySlider.value);
-        // Toggle 的 bool 值需轉為 int 儲存 (1=true, 0=false)
-        PlayerPrefs.SetInt("TouchEnabled", touchToggle.isOn ? 1 : 0);
-        PlayerPrefs.SetInt("DebugMode", debugToggle.isOn ? 1 : 0);
+        if (volumeSlider != null)
+        {
+            PlayerPrefs.SetFloat("Volume", volumeSlider.value);
+            AudioListener.volume = volumeSlider.value;
+        }
+        if (gyroSensitivitySlider != null)
+            PlayerPrefs.SetFloat("GyroSensitivity", gyroSensitivitySlider.value);
+        if (joystickSensitivitySlider != null)
+            PlayerPrefs.SetFloat("JoystickSensitivity", joystickSensitivitySlider.value);
+
+        bool isVR = vrToggle != null && vrToggle.isOn;
+        bool isTouch = !isVR && (touchToggle != null && touchToggle.isOn);
+        bool isDebug = debugToggle != null && debugToggle.isOn;
+
+        PlayerPrefs.SetInt("VRMode", isVR ? 1 : 0);
+        PlayerPrefs.SetInt("TouchEnabled", isTouch ? 1 : 0);
+        PlayerPrefs.SetInt("DebugMode", isDebug ? 1 : 0);
         PlayerPrefs.Save();
-        Debug.Log("設定已儲存");
+
+        if (GameModeManager.Instance != null)
+            GameModeManager.Instance.ApplyCurrentModes();
     }
 
     private void LoadSettings()
     {
-        // 讀取 PlayerPrefs 的設定，若無則套用預設值 (第二個參數)
-        volumeSlider.value = PlayerPrefs.GetFloat("Volume", 1.0f);
-        gyroSensitivitySlider.value = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
-        joystickSensitivitySlider.value = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
-        touchToggle.isOn = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
-        debugToggle.isOn = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+        float vol = PlayerPrefs.GetFloat("Volume", 1.0f);
+        if (volumeSlider != null) volumeSlider.value = vol;
+        AudioListener.volume = vol;
+
+        if (gyroSensitivitySlider != null)
+            gyroSensitivitySlider.value = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
+        if (joystickSensitivitySlider != null)
+            joystickSensitivitySlider.value = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
+
+        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+
+        if (vrToggle != null) vrToggle.SetIsOnWithoutNotify(isVR);
+        if (touchToggle != null) touchToggle.SetIsOnWithoutNotify(isTouch);
+        if (debugToggle != null) debugToggle.SetIsOnWithoutNotify(isDebug);
     }
 }

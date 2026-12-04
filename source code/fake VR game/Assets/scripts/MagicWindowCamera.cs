@@ -1,18 +1,19 @@
-using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
-using UnityEngine.XR;
 
 public class MagicWindowCamera : MonoBehaviour
 {
-    [Header("VR 層級參考（留空會自動抓取父物件 CameraPivot）")]
-    [Tooltip("Main Camera 的父物件，負責承接右搖桿微調旋轉")]
-    public Transform cameraPivot;
+    private GameObject yawContainer;
+    private GameObject gyroContainer;
 
     [Header("輸入綁定")]
     public InputActionReference recenterAction;
     public InputActionReference fineTuneAction;
+
+    [Header("橫向視角基準")]
+    public float landscapeZOffset = -90f;
 
     [Header("微調速度與觸控設定")]
     public float baseFineTuneSpeed = 150f;
@@ -24,33 +25,53 @@ public class MagicWindowCamera : MonoBehaviour
 
     private float currentFineTuneSpeed;
     private float currentTouchSensitivity;
+    private float gyroSensitivity = 1.0f;
     private bool isTouchEnabled = false;
 
     private float joystickYaw = 0f;
     private float joystickPitch = 0f;
 
-    private readonly List<XRInputSubsystem> xrInputSubsystems = new List<XRInputSubsystem>();
+    private Quaternion gyroCalibrationOffset = Quaternion.identity;
+    private bool sensorInitialized = false;
+    private bool hasCalibratedInitialPose = false;
+    private bool webPermissionRequested = false;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [DllImport("__Internal")]
+    private static extern void RequestWebDeviceOrientation();
+#endif
 
     void Start()
     {
         RefreshSettings();
 
-        // 若未手動指定，自動抓取 Main Camera 的父物件作為 CameraPivot
-        if (cameraPivot == null)
-        {
-            cameraPivot = transform.parent;
-        }
+        yawContainer = new GameObject("YawContainer");
+        yawContainer.transform.position = transform.position;
+        yawContainer.transform.parent = transform.parent;
 
-        if (cameraPivot == null)
-        {
-            Debug.LogError("[MagicWindowCamera] 找不到父物件 CameraPivot！請確認 Main Camera 位於 CameraPivot 底下。");
-        }
+        gyroContainer = new GameObject("GyroContainer");
+        gyroContainer.transform.position = transform.position;
+        gyroContainer.transform.parent = yawContainer.transform;
 
-        // 歸零相機本地偏移，將頭部追蹤控制權完整交給 Tracked Pose Driver
+        transform.SetParent(gyroContainer.transform);
         transform.localPosition = Vector3.zero;
-        transform.localRotation = Quaternion.identity;
 
-        Invoke(nameof(Recenter), 0.5f);
+        TryInitializeAttitudeSensor();
+    }
+
+    private void TryInitializeAttitudeSensor()
+    {
+        if (sensorInitialized) return;
+
+        if (AttitudeSensor.current != null)
+        {
+            if (!AttitudeSensor.current.enabled)
+            {
+                InputSystem.EnableDevice(AttitudeSensor.current);
+            }
+            sensorInitialized = true;
+            Debug.Log("[MagicWindowCamera] 已成功偵測並啟用 AttitudeSensor！");
+        }
     }
 
     public void RefreshSettings()
@@ -58,33 +79,8 @@ public class MagicWindowCamera : MonoBehaviour
         float joySens = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
         currentFineTuneSpeed = baseFineTuneSpeed * joySens;
         currentTouchSensitivity = touchSensitivity * joySens;
+        gyroSensitivity = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
         isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
-    }
-
-    void OnEnable()
-    {
-        if (recenterAction != null)
-        {
-            recenterAction.action.Enable();
-            recenterAction.action.performed += OnRecenterPerformed;
-        }
-        if (fineTuneAction != null)
-        {
-            fineTuneAction.action.Enable();
-        }
-    }
-
-    void OnDisable()
-    {
-        if (recenterAction != null)
-        {
-            recenterAction.action.performed -= OnRecenterPerformed;
-            recenterAction.action.Disable();
-        }
-        if (fineTuneAction != null)
-        {
-            fineTuneAction.action.Disable();
-        }
     }
 
     private void OnRecenterPerformed(InputAction.CallbackContext ctx)
@@ -92,11 +88,78 @@ public class MagicWindowCamera : MonoBehaviour
         Recenter();
     }
 
+    void OnEnable()
+    {
+        if (recenterAction != null && recenterAction.action != null)
+        {
+            recenterAction.action.Enable();
+            recenterAction.action.performed += OnRecenterPerformed;
+        }
+        if (fineTuneAction != null && fineTuneAction.action != null)
+            fineTuneAction.action.Enable();
+    }
+
+    void OnDisable()
+    {
+        if (recenterAction != null && recenterAction.action != null)
+        {
+            recenterAction.action.performed -= OnRecenterPerformed;
+            recenterAction.action.Disable();
+        }
+        if (fineTuneAction != null && fineTuneAction.action != null)
+            fineTuneAction.action.Disable();
+    }
+
     void Update()
     {
-        if (Time.timeScale == 0f || cameraPivot == null) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // iOS Safari 需在使用者首次觸碰/點擊螢幕時觸發感測器權限授權
+        if (!webPermissionRequested &&
+            ((Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame) ||
+             (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)))
+        {
+            webPermissionRequested = true;
+            RequestWebDeviceOrientation();
+        }
+#endif
+        // 1. WebGL 瀏覽器常在頁面載入數幀後才派發首筆感測器事件，持續檢查並啟用
+        if (!sensorInitialized)
+        {
+            TryInitializeAttitudeSensor();
+        }
 
-        // 1. 處理右搖桿微調（與編輯器方向鍵）
+        if (AttitudeSensor.current != null)
+        {
+            Quaternion deviceAttitude = AttitudeSensor.current.attitude.ReadValue();
+
+            // 確認瀏覽器已回傳非零有效四元數（避免尚未收到數據前就用 identity 錯誤校正）
+            bool hasValidData = Mathf.Abs(deviceAttitude.x) + Mathf.Abs(deviceAttitude.y) + Mathf.Abs(deviceAttitude.z) > 0.001f;
+            if (hasValidData && !hasCalibratedInitialPose)
+            {
+                hasCalibratedInitialPose = true;
+                Recenter();
+            }
+
+            if (hasValidData)
+            {
+                Quaternion rawGyro = new Quaternion(deviceAttitude.x, deviceAttitude.y, -deviceAttitude.z, -deviceAttitude.w);
+                Quaternion landscapeRot = Quaternion.Euler(90f, 0f, landscapeZOffset);
+                Quaternion orientedGyro = landscapeRot * rawGyro;
+
+                Quaternion calibratedGyro = gyroCalibrationOffset * orientedGyro;
+
+                if (Mathf.Abs(gyroSensitivity - 1.0f) > 0.01f)
+                {
+                    calibratedGyro = Quaternion.SlerpUnclamped(Quaternion.identity, calibratedGyro, gyroSensitivity);
+                }
+
+                gyroContainer.transform.localRotation = calibratedGyro;
+            }
+        }
+
+        if (Time.timeScale == 0f) return;
+
+        // 2. 處理搖桿微調
         Vector2 finalInput = Vector2.zero;
         if (fineTuneAction != null)
         {
@@ -105,20 +168,17 @@ public class MagicWindowCamera : MonoBehaviour
 
         if (finalInput.sqrMagnitude > 0.01f)
         {
-            ApplyInputDelta(
-                finalInput.x * currentFineTuneSpeed * Time.deltaTime,
-                finalInput.y * currentFineTuneSpeed * Time.deltaTime
-            );
+            ApplyInputDelta(finalInput.x * currentFineTuneSpeed * Time.deltaTime, finalInput.y * currentFineTuneSpeed * Time.deltaTime);
         }
 
-        // 2. 處理觸控滑動（未裝入眼鏡盒或測試時仍可使用）
+        // 3. 處理觸控滑動
         if (isTouchEnabled)
         {
             HandleDirectTouch();
         }
 
-        // 3. 將微調角度輸出至父物件 CameraPivot，不干擾 Main Camera 的 XR 頭部追蹤
-        cameraPivot.localRotation = Quaternion.Euler(joystickPitch, joystickYaw, 0f);
+        yawContainer.transform.localRotation = Quaternion.Euler(0f, joystickYaw, 0f);
+        transform.localRotation = Quaternion.Euler(joystickPitch, 0f, 0f);
     }
 
     private void HandleDirectTouch()
@@ -131,8 +191,7 @@ public class MagicWindowCamera : MonoBehaviour
 
             if (touch.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
             {
-                Vector2 delta = touch.delta.ReadValue();
-                ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
+                ApplyInputDelta(touch.delta.ReadValue().x * currentTouchSensitivity, touch.delta.ReadValue().y * currentTouchSensitivity);
             }
         }
         else if (Mouse.current != null && Mouse.current.leftButton.isPressed)
@@ -140,8 +199,7 @@ public class MagicWindowCamera : MonoBehaviour
             if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
                 return;
 
-            Vector2 delta = Mouse.current.delta.ReadValue();
-            ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
+            ApplyInputDelta(Mouse.current.delta.ReadValue().x * currentTouchSensitivity, Mouse.current.delta.ReadValue().y * currentTouchSensitivity);
         }
     }
 
@@ -156,23 +214,19 @@ public class MagicWindowCamera : MonoBehaviour
 
     public void Recenter()
     {
-        // 1. 歸零右搖桿微調累積的角度
         joystickYaw = 0f;
         joystickPitch = 0f;
 
-        if (cameraPivot != null)
+        if (AttitudeSensor.current != null)
         {
-            cameraPivot.localRotation = Quaternion.identity;
-        }
-
-        // 2. 呼叫 Unity XR 輸入子系統重置 Cardboard 頭顯正前方基準
-        xrInputSubsystems.Clear();
-        SubsystemManager.GetSubsystems(xrInputSubsystems);
-        for (int i = 0; i < xrInputSubsystems.Count; i++)
-        {
-            if (xrInputSubsystems[i].running)
+            Quaternion deviceAttitude = AttitudeSensor.current.attitude.ReadValue();
+            if (Mathf.Abs(deviceAttitude.x) + Mathf.Abs(deviceAttitude.y) + Mathf.Abs(deviceAttitude.z) > 0.001f)
             {
-                xrInputSubsystems[i].TryRecenter();
+                Quaternion rawGyro = new Quaternion(deviceAttitude.x, deviceAttitude.y, -deviceAttitude.z, -deviceAttitude.w);
+                Quaternion landscapeRot = Quaternion.Euler(90f, 0f, landscapeZOffset);
+                Quaternion orientedGyro = landscapeRot * rawGyro;
+
+                gyroCalibrationOffset = Quaternion.Inverse(orientedGyro);
             }
         }
     }

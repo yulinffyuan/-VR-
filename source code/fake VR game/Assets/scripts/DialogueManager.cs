@@ -51,6 +51,7 @@ public class DialogueManager : MonoBehaviour
     private Action onDialogueCompleteCallback;
     private Action<DialogueLine> onLineStartedCallback;
     private Coroutine typingCoroutine;
+    private RectTransform dialogueRect;
 
     private bool isOpen = false;
     private bool isTyping = false;
@@ -68,11 +69,30 @@ public class DialogueManager : MonoBehaviour
 
         if (dialogueCanvasGroup != null)
         {
-            dialogueCanvasGroup.alpha = 0f;
+            dialogueRect = dialogueCanvasGroup.GetComponent<RectTransform>();
+
+            // 關鍵修正：alpha 永遠維持 1f，避免 Unity 6 CanvasRenderer 剔除並丟失 World Space 的 TexCoord1 通道
+            dialogueCanvasGroup.alpha = 1f;
             dialogueCanvasGroup.blocksRaycasts = false;
             dialogueCanvasGroup.interactable = false;
 
+            if (dialogueRect != null)
+            {
+                dialogueRect.localScale = Vector3.one;
+            }
+
             SetupPanelClickHandler(dialogueCanvasGroup.gameObject);
+            StartCoroutine(HideAfterFirstFrame());
+        }
+    }
+
+    private IEnumerator HideAfterFirstFrame()
+    {
+        // 等待第一幀完成 World Space Canvas 初始化後，改用縮放為 0 隱藏（不將 alpha 設為 0）
+        yield return new WaitForEndOfFrame();
+        if (!isOpen && dialogueRect != null)
+        {
+            dialogueRect.localScale = Vector3.zero;
         }
     }
 
@@ -124,16 +144,6 @@ public class DialogueManager : MonoBehaviour
 
     void Update()
     {
-        if (dialogueCanvasGroup != null)
-        {
-            float targetAlpha = isOpen ? 1f : 0f;
-            dialogueCanvasGroup.alpha = Mathf.MoveTowards(
-                dialogueCanvasGroup.alpha,
-                targetAlpha,
-                panelFadeSpeed * Time.unscaledDeltaTime
-            );
-        }
-
         if (!isOpen || Time.timeScale == 0f) return;
         if (Time.frameCount <= ignoreInputUntilFrame) return;
 
@@ -228,6 +238,13 @@ public class DialogueManager : MonoBehaviour
         }
         dialogueCanvasGroup.transform.SetAsLastSibling();
 
+        // 恢復正常縮放並保持 alpha = 1f（不切換 SetActive，避免破壞 CanvasRenderer 頂點通道）
+        dialogueCanvasGroup.alpha = 1f;
+        if (dialogueRect == null) dialogueRect = dialogueCanvasGroup.GetComponent<RectTransform>();
+        if (dialogueRect != null) dialogueRect.localScale = Vector3.one;
+
+        PrepareWorldSpaceTMP();
+
         onDialogueCompleteCallback = onComplete;
         onLineStartedCallback = onLineStarted;
         isOpen = true;
@@ -241,6 +258,38 @@ public class DialogueManager : MonoBehaviour
         DisplayNextLine();
     }
 
+    private void PrepareWorldSpaceTMP()
+    {
+        if (dialogueCanvasGroup == null) return;
+
+        Canvas parentCanvas = dialogueCanvasGroup.GetComponentInParent<Canvas>();
+        if (parentCanvas != null)
+        {
+            parentCanvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1
+                                                 | AdditionalCanvasShaderChannels.Normal
+                                                 | AdditionalCanvasShaderChannels.Tangent;
+        }
+
+        Canvas.ForceUpdateCanvases();
+
+        TMP_Text[] panelTexts = dialogueCanvasGroup.GetComponentsInChildren<TMP_Text>(true);
+        for (int i = 0; i < panelTexts.Length; i++)
+        {
+            TMP_Text tmp = panelTexts[i];
+            if (tmp == null) continue;
+
+            // 確保文字在 3D World Space 下微幅浮在深灰底板前方，避免共面遮擋
+            Vector3 lp = tmp.rectTransform.localPosition;
+            if (lp.z >= -1f)
+            {
+                tmp.rectTransform.localPosition = new Vector3(lp.x, lp.y, -5f);
+            }
+
+            tmp.UpdateMeshPadding();
+            tmp.ForceMeshUpdate(true, true);
+        }
+    }
+
     public void AdvanceDialogue()
     {
         if (!isOpen) return;
@@ -251,7 +300,8 @@ public class DialogueManager : MonoBehaviour
             if (dialogueBodyText != null)
             {
                 dialogueBodyText.text = currentFullText;
-                dialogueBodyText.ForceMeshUpdate();
+                dialogueBodyText.UpdateMeshPadding();
+                dialogueBodyText.ForceMeshUpdate(true, true);
                 dialogueBodyText.maxVisibleCharacters = dialogueBodyText.textInfo.characterCount;
             }
             isTyping = false;
@@ -274,9 +324,13 @@ public class DialogueManager : MonoBehaviour
 
         bool hasSpeaker = !string.IsNullOrWhiteSpace(line.speakerName);
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
-        if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
+        if (speakerNameText != null && hasSpeaker)
+        {
+            speakerNameText.text = line.speakerName;
+            speakerNameText.UpdateMeshPadding();
+            speakerNameText.ForceMeshUpdate(true, true);
+        }
 
-        // 通知 NPC 切換該句台詞對應的說話動作或單次手勢
         onLineStartedCallback?.Invoke(line);
 
         if (typingCoroutine != null) StopCoroutine(typingCoroutine);
@@ -292,7 +346,8 @@ public class DialogueManager : MonoBehaviour
         {
             dialogueBodyText.text = fullText;
             dialogueBodyText.maxVisibleCharacters = 0;
-            dialogueBodyText.ForceMeshUpdate();
+            dialogueBodyText.UpdateMeshPadding();
+            dialogueBodyText.ForceMeshUpdate(true, true);
 
             int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
             for (int i = 1; i <= totalVisibleChars; i++)
@@ -313,8 +368,15 @@ public class DialogueManager : MonoBehaviour
 
         if (dialogueCanvasGroup != null)
         {
+            // 保持 alpha = 1f 不被系統剔除，改以縮放歸零隱藏
+            dialogueCanvasGroup.alpha = 1f;
             dialogueCanvasGroup.blocksRaycasts = false;
             dialogueCanvasGroup.interactable = false;
+        }
+
+        if (dialogueRect != null)
+        {
+            dialogueRect.localScale = Vector3.zero;
         }
 
         bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
