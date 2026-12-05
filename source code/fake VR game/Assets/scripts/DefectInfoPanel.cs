@@ -33,7 +33,6 @@ public class DefectInfoData
     [Header("多媒體展示清單（可按 + 新增多張圖片或影片）")]
     public List<DefectMediaItem> mediaItems = new List<DefectMediaItem>();
 
-    // 相容先前已綁定的單一媒體欄位（若 mediaItems 為空時自動讀取）
     [HideInInspector] public Sprite previewImage;
     [HideInInspector] public VideoClip previewVideo;
 
@@ -95,7 +94,9 @@ public class DefectInfoPanel : MonoBehaviour
 
     [Header("文本滾動速度（像素）")]
     public float mouseWheelPixels = 80f;
-    public float rightStickPixelsPerSec = 400f;
+    public float rightStickPixelsPerSec = 420f;
+    [Tooltip("捲動阻尼平滑速度，數值越大跟手越快")]
+    public float scrollSmoothSpeed = 18f;
 
     [Header("動畫設定")]
     public float fadeDuration = 0.15f;
@@ -107,6 +108,11 @@ public class DefectInfoPanel : MonoBehaviour
     private readonly Vector3[] btnWorldCorners = new Vector3[4];
     private readonly List<MediaSlotInstance> mediaPool = new List<MediaSlotInstance>();
 
+    // 直接以局部像素控制捲動位置（0 = 最頂端，maxScrollY = 最底端），徹底避開 WorldSpace 畫布下 ScrollRect 的浮點數回彈問題
+    private float targetScrollY = 0f;
+    private float currentScrollY = 0f;
+    private bool isManualScrolling = false;
+
     void Awake()
     {
         canvasGroup = GetComponent<CanvasGroup>();
@@ -115,6 +121,12 @@ public class DefectInfoPanel : MonoBehaviour
 
         if (textScrollRect == null)
             textScrollRect = GetComponentInChildren<ScrollRect>(true);
+
+        if (textScrollRect != null)
+        {
+            textScrollRect.movementType = ScrollRect.MovementType.Clamped;
+            textScrollRect.inertia = false;
+        }
 
         ContentSizeFitter selfFitter = GetComponent<ContentSizeFitter>();
         if (selfFitter != null) selfFitter.enabled = false;
@@ -159,31 +171,93 @@ public class DefectInfoPanel : MonoBehaviour
 
         if (content == null || viewport == null) return;
 
-        float scrollableHeight = content.rect.height - viewport.rect.height;
-        if (scrollableHeight <= 1f) return;
+        float contentHeight = content.rect.height;
+        float viewportHeight = viewport.rect.height;
 
-        float scrollPixels = 0f;
+        // 若 WorldSpace 畫布剛切換完成導致高度尚未更新，主動重建一次佈局
+        if (contentHeight <= 1f || viewportHeight <= 1f)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rectTransform);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            contentHeight = content.rect.height;
+            viewportHeight = viewport.rect.height;
+        }
 
+        float maxScrollY = Mathf.Max(0f, contentHeight - viewportHeight);
+        if (maxScrollY <= 1f)
+        {
+            targetScrollY = 0f;
+            currentScrollY = 0f;
+            isManualScrolling = false;
+            return;
+        }
+
+        float scrollDeltaPixels = 0f;
+
+        // 1. 滑鼠滾輪（向下滾動 wheelY < 0 -> 增加 targetScrollY 往下看）
         if (Mouse.current != null)
         {
             float wheelY = Mouse.current.scroll.ReadValue().y;
             if (Mathf.Abs(wheelY) > 0.01f)
-                scrollPixels += Mathf.Sign(wheelY) * mouseWheelPixels;
+            {
+                scrollDeltaPixels -= Mathf.Sign(wheelY) * mouseWheelPixels;
+            }
         }
 
+        // 2. 手把右蘑菇頭（往下推 stickY < 0 -> 增加 targetScrollY 往下看）
         if (Gamepad.current != null)
         {
             float stickY = Gamepad.current.rightStick.ReadValue().y;
-            if (Mathf.Abs(stickY) > 0.15f)
-                scrollPixels += stickY * rightStickPixelsPerSec * Time.unscaledDeltaTime;
+            if (Mathf.Abs(stickY) > 0.12f)
+            {
+                float normalizedStick = (Mathf.Abs(stickY) - 0.12f) / 0.88f;
+                scrollDeltaPixels -= Mathf.Sign(stickY) * normalizedStick * rightStickPixelsPerSec * Time.unscaledDeltaTime;
+            }
         }
 
-        if (Mathf.Abs(scrollPixels) > 0.01f)
+        // 3. 除錯模式鍵盤輔助（PageUp / PageDown 可測試長文捲動）
+        bool allowDebugKeys = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+#if UNITY_EDITOR
+        allowDebugKeys = true;
+#endif
+        if (allowDebugKeys && Keyboard.current != null)
         {
-            float normalizedDelta = scrollPixels / scrollableHeight;
-            textScrollRect.verticalNormalizedPosition = Mathf.Clamp01(
-                textScrollRect.verticalNormalizedPosition + normalizedDelta
-            );
+            if (Keyboard.current.pageDownKey.isPressed)
+                scrollDeltaPixels += rightStickPixelsPerSec * Time.unscaledDeltaTime;
+            if (Keyboard.current.pageUpKey.isPressed)
+                scrollDeltaPixels -= rightStickPixelsPerSec * Time.unscaledDeltaTime;
+        }
+
+        if (Mathf.Abs(scrollDeltaPixels) > 0.001f)
+        {
+            isManualScrolling = true;
+            targetScrollY = Mathf.Clamp(targetScrollY + scrollDeltaPixels, 0f, maxScrollY);
+        }
+        else if (Mouse.current != null && Mouse.current.leftButton.isPressed)
+        {
+            // 若玩家在平面模式下直接用滑鼠拖曳捲動條，同步追蹤目前位置
+            isManualScrolling = false;
+            currentScrollY = Mathf.Clamp(content.anchoredPosition.y, 0f, maxScrollY);
+            targetScrollY = currentScrollY;
+        }
+
+        if (isManualScrolling)
+        {
+            targetScrollY = Mathf.Clamp(targetScrollY, 0f, maxScrollY);
+            float t = 1f - Mathf.Exp(-scrollSmoothSpeed * Time.unscaledDeltaTime);
+            currentScrollY = Mathf.Lerp(currentScrollY, targetScrollY, t);
+        }
+    }
+
+    void LateUpdate()
+    {
+        // 在 ScrollRect.LateUpdate() 之後強制寫入局部像素座標，防止 VR WorldSpace 畫布下發生邊界回彈
+        if (canvasGroup.alpha >= 0.1f && isManualScrolling && textScrollRect != null && textScrollRect.content != null)
+        {
+            textScrollRect.StopMovement();
+            Vector2 pos = textScrollRect.content.anchoredPosition;
+            pos.y = currentScrollY;
+            textScrollRect.content.anchoredPosition = pos;
         }
     }
 
@@ -197,7 +271,9 @@ public class DefectInfoPanel : MonoBehaviour
 
     public void ShowInfo(DefectInfoData data, RectTransform targetButton)
     {
-        if (data == null || targetButton == null || parentRect == null) return;
+        if (data == null || targetButton == null) return;
+        if (parentRect == null) parentRect = rectTransform.parent as RectTransform;
+        if (parentRect == null) return;
 
         // 1. 填入標題與格式化小標題內文
         if (titleText != null) titleText.text = data.title;
@@ -205,7 +281,7 @@ public class DefectInfoPanel : MonoBehaviour
         if (descriptionText != null) descriptionText.text = FormatRichSection(data.descriptionHeading, data.description);
         if (tipsText != null) tipsText.text = FormatRichSection(data.tipsHeading, data.experienceTips);
 
-        // 2. 取得按鈕四邊座標
+        // 2. 取得按鈕四邊座標（相對於主 Canvas 的局部座標，平面與 VR WorldSpace 皆通用）
         targetButton.GetWorldCorners(btnWorldCorners);
         float btnMinX = float.MaxValue, btnMaxX = float.MinValue;
         float btnMinY = float.MaxValue, btnMaxY = float.MinValue;
@@ -234,7 +310,7 @@ public class DefectInfoPanel : MonoBehaviour
         float finalWidth = Mathf.Clamp(availableW, minSideWidth, preferredWidth);
         if (availableW < minSideWidth) finalWidth = Mathf.Max(80f, availableW);
 
-        // 3. 依當前寬度建立並更新所有多媒體項目（鎖定長寬比，絕不形變）
+        // 3. 依當前寬度建立並更新所有多媒體項目
         UpdateMultipleMediaDisplays(data, finalWidth - horizontalPadding);
 
         // 4. 計算並限制外框總高度
@@ -252,11 +328,20 @@ public class DefectInfoPanel : MonoBehaviour
             ? Mathf.Clamp(btnCenterY, minY + halfH, maxY - halfH)
             : (minY + maxY) * 0.5f;
 
-        rectTransform.localPosition = new Vector3(targetX, targetY, 0f);
+        rectTransform.localPosition = new Vector3(targetX, targetY, -2f);
 
-        if (textScrollRect != null)
+        // 重置捲動狀態回最頂端
+        targetScrollY = 0f;
+        currentScrollY = 0f;
+        isManualScrolling = true;
+
+        if (textScrollRect != null && textScrollRect.content != null)
         {
             Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rectTransform);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(textScrollRect.content);
+            textScrollRect.StopMovement();
+            textScrollRect.content.anchoredPosition = new Vector2(textScrollRect.content.anchoredPosition.x, 0f);
             textScrollRect.verticalNormalizedPosition = 1f;
         }
 
@@ -267,7 +352,6 @@ public class DefectInfoPanel : MonoBehaviour
 
     private void UpdateMultipleMediaDisplays(DefectInfoData data, float contentWidth)
     {
-        // 先停用並隱藏所有已生成的媒體槽位
         for (int i = 0; i < mediaPool.Count; i++)
         {
             if (mediaPool[i].videoPlayer != null && mediaPool[i].videoPlayer.isPlaying)
@@ -277,7 +361,6 @@ public class DefectInfoPanel : MonoBehaviour
 
         if (textScrollRect == null || textScrollRect.content == null) return;
 
-        // 整理有效的媒體清單（優先使用 mediaItems，若為空則相容讀取舊欄位）
         List<DefectMediaItem> validItems = new List<DefectMediaItem>();
         if (data.mediaItems != null && data.mediaItems.Count > 0)
         {
@@ -308,9 +391,8 @@ public class DefectInfoPanel : MonoBehaviour
             MediaSlotInstance slot = GetOrCreateMediaSlot(i, textScrollRect.content);
 
             slot.rootObj.SetActive(true);
-            slot.rootObj.transform.SetSiblingIndex(i); // 依序排在 TextContent 最上方
+            slot.rootObj.transform.SetSiblingIndex(i);
 
-            // 自動判斷該顯示影片還是圖片
             bool useVideo = (item.type == DefectMediaType.Video && item.video != null)
                             || (item.video != null && item.image == null);
 
@@ -336,7 +418,6 @@ public class DefectInfoPanel : MonoBehaviour
                     slot.renderTexture.Create();
                 }
 
-                // 鎖定影片原始長寬比，杜絕形變
                 slot.videoFitter.aspectRatio = aspect;
                 slot.videoPlayer.targetTexture = slot.renderTexture;
                 slot.videoView.texture = slot.renderTexture;
@@ -353,15 +434,12 @@ public class DefectInfoPanel : MonoBehaviour
                 if (item.image.rect.height > 0f)
                     aspect = Mathf.Max(0.2f, item.image.rect.width / item.image.rect.height);
 
-                // 鎖定圖片原始長寬比，杜絕形變
                 slot.imageFitter.aspectRatio = aspect;
             }
 
-            // 計算媒體顯示高度（維持精準比例且不超過 maxMediaHeight）
             float idealMediaHeight = safeWidth / aspect;
             float finalMediaHeight = Mathf.Min(idealMediaHeight, maxMediaHeight);
 
-            // 處理選填的圖說文字
             bool hasCaption = !string.IsNullOrWhiteSpace(item.caption);
             float captionHeight = 0f;
 
@@ -392,12 +470,10 @@ public class DefectInfoPanel : MonoBehaviour
         if (index < mediaPool.Count)
             return mediaPool[index];
 
-        // 1. 建立單一媒體容器（由 TextContent 的 VerticalLayoutGroup 控制寬度）
         GameObject slotObj = new GameObject($"MediaSlot_{index}", typeof(RectTransform), typeof(LayoutElement));
         slotObj.transform.SetParent(parentContent, false);
         LayoutElement le = slotObj.GetComponent<LayoutElement>();
 
-        // 2. 建立媒體畫面框（預留下方給圖說空間）
         GameObject frameObj = new GameObject("MediaFrame", typeof(RectTransform));
         frameObj.transform.SetParent(slotObj.transform, false);
         RectTransform frameRect = frameObj.GetComponent<RectTransform>();
@@ -406,7 +482,6 @@ public class DefectInfoPanel : MonoBehaviour
         frameRect.offsetMin = Vector2.zero;
         frameRect.offsetMax = Vector2.zero;
 
-        // 3. 建立圖片顯示元件 + AspectRatioFitter（FitInParent 確保永不拉伸變形）
         GameObject imgObj = new GameObject("ImageView", typeof(RectTransform), typeof(Image), typeof(AspectRatioFitter));
         imgObj.transform.SetParent(frameRect, false);
         RectTransform imgRect = imgObj.GetComponent<RectTransform>();
@@ -423,7 +498,6 @@ public class DefectInfoPanel : MonoBehaviour
         AspectRatioFitter imgFitter = imgObj.GetComponent<AspectRatioFitter>();
         imgFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
 
-        // 4. 建立影片顯示元件 + AspectRatioFitter + 獨立 VideoPlayer
         GameObject vidObj = new GameObject("VideoView", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter), typeof(VideoPlayer));
         vidObj.transform.SetParent(frameRect, false);
         RectTransform vidRect = vidObj.GetComponent<RectTransform>();
@@ -445,7 +519,6 @@ public class DefectInfoPanel : MonoBehaviour
         vp.renderMode = VideoRenderMode.RenderTexture;
         vp.audioOutputMode = VideoAudioOutputMode.None;
 
-        // 5. 建立圖說文字（繼承 descriptionText 的中文字型，避免缺字）
         GameObject capObj = new GameObject("CaptionText", typeof(RectTransform), typeof(TextMeshProUGUI));
         capObj.transform.SetParent(slotObj.transform, false);
         RectTransform capRect = capObj.GetComponent<RectTransform>();
@@ -547,12 +620,17 @@ public class DefectInfoPanel : MonoBehaviour
     private IEnumerator ResetScrollTopNextFrame()
     {
         yield return null;
+        targetScrollY = 0f;
+        currentScrollY = 0f;
+        isManualScrolling = true;
+
         if (textScrollRect != null && textScrollRect.content != null)
         {
-            textScrollRect.StopMovement();
             Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rectTransform);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(textScrollRect.content);
+            textScrollRect.StopMovement();
             textScrollRect.content.anchoredPosition = new Vector2(textScrollRect.content.anchoredPosition.x, 0f);
-            textScrollRect.verticalNormalizedPosition = 1f;
         }
     }
 

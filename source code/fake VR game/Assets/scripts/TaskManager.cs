@@ -18,7 +18,7 @@ public class TaskStepData
     [Tooltip("進入此步驟時，覆寫該物件在準心旁顯示的互動文字（留空則用物件預設值）")]
     public string overrideInteractPrompt;
 
-    [Header("隔牆空間導引設定（預留給下一步導引物系統）")]
+    [Header("隔牆空間導引設定")]
     public Transform waypointTarget;
     [Tooltip("勾選後，此步驟會顯示可隔牆看到的導引標記；若要考驗純視覺辨識（如色盲找筆）請取消勾選")]
     public bool showThroughWallGuide = false;
@@ -42,6 +42,10 @@ public class DefectTaskProfile
 public class TaskManager : MonoBehaviour
 {
     public static TaskManager Instance { get; private set; }
+
+    // 供 TaskTriggerPoint 查詢目前進行到第幾個步驟（若全數完成則回傳 -1）
+    public int CurrentStepIndex => isTaskCompleted ? -1 : currentStepIndex;
+    public bool IsTaskCompleted => isTaskCompleted;
 
     [Header("左中側任務指引 UI 參考")]
     public CanvasGroup panelCanvasGroup;
@@ -180,7 +184,7 @@ public class TaskManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 取得當前步驟設定（供未來的隔牆空間導引系統讀取）
+    /// 取得當前步驟設定（供隔牆空間導引系統讀取）
     /// </summary>
     public TaskStepData GetCurrentStepData()
     {

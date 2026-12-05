@@ -22,32 +22,40 @@ public class TaskTriggerPoint : MonoBehaviour
     public float waypointHeightOffset = 1.2f;
 
     [Header("2. 觸發條件設定")]
-    [Tooltip("勾選後，此觸發點完成一次後即失效，不會重複觸發")]
+    [Tooltip("勾選後，在正確步驟完成觸發一次後即失效，不會重複觸發")]
     public bool triggerOnce = true;
 
-    [Header("3. 選配：到達時觸發對話")]
-    [Tooltip("勾選後，玩家踏入此區域時會自動彈出對話框")]
+    [Header("3. 未到達任務階段時的提早觸發提示")]
+    [Tooltip("勾選後，若玩家在尚未到達 Target Step Index 前就進入此區域，會跳出提示訊息且不推進任務")]
+    public bool showNotReadyMessage = true;
+    [Tooltip("提早踩點時播放的台詞（若留空，會自動顯示預設的內心獨白提醒）")]
+    public List<DialogueLine> notReadyDialogueLines = new List<DialogueLine>();
+    [Tooltip("提早觸發提示的冷卻秒數，避免玩家站在感應區邊緣時連續彈出對話")]
+    public float notReadyCooldown = 3f;
+
+    [Header("4. 到達正確任務階段時的對話設定")]
+    [Tooltip("勾選後，玩家在正確任務階段踏入此區域時會自動彈出對話框")]
     public bool triggerDialogueOnEnter = false;
     [Tooltip("勾選後，會等玩家看完並關閉對話框才推進任務步驟；取消勾選則踏入瞬間立即完成任務")]
     public bool completeTaskAfterDialogue = true;
     [Tooltip("直接在此填寫到達時播放的台詞（若同物件上有掛載 DialogueTrigger 則會優先使用 DialogueTrigger 的設定）")]
     public List<DialogueLine> inlineDialogueLines = new List<DialogueLine>();
 
-    [Header("4. 額外自訂事件（選填）")]
+    [Header("5. 額外自訂事件（選填，僅在正確任務階段觸發）")]
     public UnityEvent onPlayerEnter;
 
     private bool hasTriggered = false;
+    private bool hasShownNotReadyInCurrentStay = false;
+    private float lastNotReadyTime = -999f;
     private TaskManager cachedTaskManager;
 
     void Awake()
     {
-        // 強制確保碰撞體為 Trigger 模式，避免阻擋玩家移動
         Collider col = GetComponent<Collider>();
         if (col != null) col.isTrigger = true;
 
         cachedTaskManager = ResolveTaskManager();
 
-        // 在 Awake() 註冊導引錨點，確保比 TaskManager.Start() 更早完成對接
         if (autoBindToTaskManager && targetDefectId >= 0)
         {
             BindAsTaskWaypoint(isEditorPreview: false);
@@ -97,15 +105,61 @@ public class TaskTriggerPoint : MonoBehaviour
 
     void OnTriggerEnter(Collider other)
     {
+        EvaluatePlayerPresence(other, isInitialEnter: true);
+    }
+
+    void OnTriggerStay(Collider other)
+    {
+        // 若玩家先提早走進區域，並於停留期間完成前置步驟，當步驟推進至 targetStepIndex 且對話框關閉時可立即補觸發
+        EvaluatePlayerPresence(other, isInitialEnter: false);
+    }
+
+    void OnTriggerExit(Collider other)
+    {
+        if (!IsPlayerCollider(other)) return;
+        hasShownNotReadyInCurrentStay = false;
+    }
+
+    private void EvaluatePlayerPresence(Collider other, bool isInitialEnter)
+    {
         if (hasTriggered && triggerOnce) return;
         if (!IsPlayerCollider(other)) return;
 
-        // 檢查是否符合指定的視知覺障礙模式
+        // 1. 檢查是否符合指定的視知覺障礙模式
         if (targetDefectId >= 0)
         {
             int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
             if (currentDefect != targetDefectId) return;
         }
+
+        // 2. 檢查目前的任務階段進度
+        if (targetStepIndex >= 0)
+        {
+            if (cachedTaskManager == null)
+                cachedTaskManager = ResolveTaskManager();
+
+            if (cachedTaskManager != null)
+            {
+                // 若整個任務已全數完成，或玩家已經過了此步驟，直接忽略
+                if (cachedTaskManager.IsTaskCompleted) return;
+
+                int currentStep = cachedTaskManager.CurrentStepIndex;
+                if (currentStep > targetStepIndex) return;
+
+                // 尚未到達指定任務階段：跳出提早踩點提示，絕不鎖死 hasTriggered，也不推進任務
+                if (currentStep >= 0 && currentStep < targetStepIndex)
+                {
+                    if (isInitialEnter && !hasShownNotReadyInCurrentStay)
+                    {
+                        TryShowNotReadyDialogue();
+                    }
+                    return;
+                }
+            }
+        }
+
+        // 3. 正確到達指定任務階段：執行正式觸發
+        if (DialogueManager.IsDialogueOpen) return;
 
         hasTriggered = true;
         onPlayerEnter?.Invoke();
@@ -120,9 +174,38 @@ public class TaskTriggerPoint : MonoBehaviour
         }
     }
 
+    private void TryShowNotReadyDialogue()
+    {
+        if (!showNotReadyMessage) return;
+        if (DialogueManager.IsDialogueOpen) return;
+        if (Time.unscaledTime - lastNotReadyTime < notReadyCooldown) return;
+
+        DialogueManager dlgMgr = DialogueManager.Instance != null
+            ? DialogueManager.Instance
+            : FindAnyObjectByType<DialogueManager>(FindObjectsInactive.Include);
+
+        if (dlgMgr == null) return;
+
+        hasShownNotReadyInCurrentStay = true;
+        lastNotReadyTime = Time.unscaledTime;
+
+        List<DialogueLine> linesToPlay = (notReadyDialogueLines != null && notReadyDialogueLines.Count > 0)
+            ? notReadyDialogueLines
+            : new List<DialogueLine>
+            {
+                new DialogueLine
+                {
+                    speakerName = "內心獨白",
+                    content = "似乎還不是來到這裡的時候，先完成目前的任務目標吧。"
+                }
+            };
+
+        // 僅顯示提醒對話，結束後不呼叫 CompleteTargetStep()，也不將 hasTriggered 設為 true
+        dlgMgr.StartDialogue(linesToPlay);
+    }
+
     private void HandleDialogueAndTaskCompletion()
     {
-        // 優先檢查同物件上是否有掛載 DialogueTrigger（支援各障礙模式覆寫台詞）
         DialogueTrigger existingTrigger = GetComponent<DialogueTrigger>();
         if (existingTrigger != null)
         {
@@ -145,7 +228,6 @@ public class TaskTriggerPoint : MonoBehaviour
             return;
         }
 
-        // 其次使用面板上直接填寫的 Inline Dialogue Lines
         DialogueManager dlgMgr = DialogueManager.Instance != null
             ? DialogueManager.Instance
             : FindAnyObjectByType<DialogueManager>(FindObjectsInactive.Include);
@@ -170,7 +252,6 @@ public class TaskTriggerPoint : MonoBehaviour
         }
         else
         {
-            // 若未設定任何台詞或對話系統未就緒，直接完成任務避免卡關
             CompleteTargetStep();
         }
     }
@@ -186,12 +267,10 @@ public class TaskTriggerPoint : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 重置觸發狀態（若需要讓玩家重複體驗同一關卡可呼叫此方法）
-    /// </summary>
     public void ResetTrigger()
     {
         hasTriggered = false;
+        hasShownNotReadyInCurrentStay = false;
     }
 
     private bool IsPlayerCollider(Collider other)
@@ -268,7 +347,6 @@ public class TaskTriggerPoint : MonoBehaviour
 
         Gizmos.matrix = oldMatrix;
 
-        // 繪製導引標記懸浮點位置
         Vector3 anchorWorldPos = transform.TransformPoint(new Vector3(0f, waypointHeightOffset, 0f));
         Gizmos.color = new Color(1f, 0.85f, 0.2f, isSelected ? 0.95f : 0.5f);
         Gizmos.DrawLine(transform.position, anchorWorldPos);
