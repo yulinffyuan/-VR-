@@ -26,9 +26,11 @@ public class NPCBehaviorController : MonoBehaviour
     [Tooltip("走路速度參數的平滑過渡速度")]
     public float animSpeedDamp = 8f;
 
-    [Header("轉向與對話後恢復行為設定")]
-    [Tooltip("勾選後，NPC 只有在「對話進行中」才會轉身面向玩家")]
-    public bool turnOnlyDuringDialogue = true;
+    [Header("轉向與對話後恢復行為設定（選填）")]
+    [Tooltip("【選填】勾選後，NPC 在「對話進行中」會轉身面向玩家；取消勾選則對話時保持原本朝向不轉身")]
+    public bool facePlayerDuringDialogue = true;
+    [Tooltip("【選填】勾選後，非對話期間只要玩家靠近 Notice Radius 內也會轉頭面向玩家")]
+    public bool facePlayerWhenApproaching = false;
     [Tooltip("定點 NPC 對話結束後，是否自動轉回一開始站立的預設朝向")]
     public bool returnToInitialRotation = true;
     [Tooltip("行走中的 NPC 對話結束後，先原地停留幾秒再轉回原本方向")]
@@ -115,10 +117,9 @@ public class NPCBehaviorController : MonoBehaviour
         toPlayer.y = 0f;
         float distance = toPlayer.magnitude;
 
-        // 3. 身體朝向控制
-        bool shouldFacePlayer = turnOnlyDuringDialogue
-            ? isThisNpcTalking
-            : (isThisNpcTalking || distance <= noticeRadius);
+        // 3. 身體朝向控制（依據選填開關決定是否面向玩家）
+        bool shouldFacePlayer = (facePlayerDuringDialogue && isThisNpcTalking)
+                             || (facePlayerWhenApproaching && distance <= noticeRadius);
 
         if (shouldFacePlayer)
         {
@@ -130,13 +131,20 @@ public class NPCBehaviorController : MonoBehaviour
         }
         else if (isRecoveringFromDialogue)
         {
-            // 對話結束先停頓，倒數完畢後才平滑轉回對話前的行進方向
             if (postDialogueWaitTimer <= 0f)
             {
-                transform.rotation = Quaternion.Slerp(transform.rotation, preDialogueRotation, turnSpeed * Time.deltaTime);
+                if (facePlayerDuringDialogue)
+                {
+                    transform.rotation = Quaternion.Slerp(transform.rotation, preDialogueRotation, turnSpeed * Time.deltaTime);
+                }
+                else
+                {
+                    // 若對話期間未轉身，等待結束後直接解除恢復狀態
+                    isRecoveringFromDialogue = false;
+                }
             }
         }
-        else if (!HasValidPatrolSetup() && returnToInitialRotation)
+        else if (!HasValidPatrolSetup() && returnToInitialRotation && (facePlayerDuringDialogue || facePlayerWhenApproaching))
         {
             transform.rotation = Quaternion.Slerp(transform.rotation, initialRotation, turnSpeed * Time.deltaTime);
         }
@@ -177,7 +185,6 @@ public class NPCBehaviorController : MonoBehaviour
         }
         else if (isRecoveringFromDialogue)
         {
-            // 恢復階段保持原地不動，直到等待結束且身體轉回原方向
             if (!navAgent.isStopped)
                 navAgent.isStopped = true;
 
@@ -187,10 +194,14 @@ public class NPCBehaviorController : MonoBehaviour
             }
             else
             {
-                float angleDiff = Quaternion.Angle(transform.rotation, preDialogueRotation);
+                float angleDiff = facePlayerDuringDialogue
+                    ? Quaternion.Angle(transform.rotation, preDialogueRotation)
+                    : 0f;
+
                 if (angleDiff <= resumeWalkAngleThreshold)
                 {
-                    transform.rotation = preDialogueRotation;
+                    if (facePlayerDuringDialogue)
+                        transform.rotation = preDialogueRotation;
                     isRecoveringFromDialogue = false;
                     navAgent.isStopped = false;
                 }
@@ -201,7 +212,6 @@ public class NPCBehaviorController : MonoBehaviour
             if (navAgent.isStopped)
                 navAgent.isStopped = false;
 
-            // 檢查是否抵達當前路點
             if (!navAgent.pathPending && navAgent.remainingDistance <= navAgent.stoppingDistance)
             {
                 if (!isWaitingAtWaypoint)
@@ -222,7 +232,6 @@ public class NPCBehaviorController : MonoBehaviour
             }
         }
 
-        // 將實際移動速率同步給 Animator 的 Speed 參數
         bool isStationary = isThisNpcTalking || isRecoveringFromDialogue;
         float targetSpeed = isStationary ? 0f : navAgent.velocity.magnitude;
         smoothedMoveSpeed = Mathf.Lerp(smoothedMoveSpeed, targetSpeed, animSpeedDamp * Time.deltaTime);
@@ -272,7 +281,6 @@ public class NPCBehaviorController : MonoBehaviour
 
     public void StartTalking()
     {
-        // 僅在非對話且非恢復狀態時記錄行進朝向，避免連續對話時覆蓋掉原本走路的方向
         if (!isThisNpcTalking && !isRecoveringFromDialogue)
         {
             preDialogueRotation = transform.rotation;

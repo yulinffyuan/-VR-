@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
-using UnityEngine.EventSystems;
 using TMPro;
 
 public class BallCatchingChallenge : MonoBehaviour
@@ -74,60 +73,64 @@ public class BallCatchingChallenge : MonoBehaviour
     public bool showPitchTypeHint = false;
 
     [Header("4. 角色動畫連動（NPC 丟球 ＋ 完成慶祝）")]
-    [Tooltip("NPC 的 Animator（留空會自動抓取此物件或子物件上的 Animator）")]
     public Animator npcAnimator;
-    [Tooltip("NPC 丟球動作的 Trigger 參數名稱")]
     public string npcThrowTrigger = "Throw";
-    [Tooltip("觸發丟球動畫後，延遲幾秒才真正生成並飛出球體（用來對齊手臂揮出放球的瞬間）")]
     [Range(0f, 2.0f)]
     public float throwReleaseDelay = 0.45f;
-    [Tooltip("玩家完成全部接球挑戰時，NPC 播放的慶祝動作 Trigger 名稱")]
     public string npcCelebrateTrigger = "Celebrate";
-    [Tooltip("選填：每成功接住單顆球時，NPC 播放的鼓勵動作 Trigger（留空則僅在全部完成時慶祝）")]
     public string npcSingleCatchTrigger = "";
-    [Tooltip("丟球挑戰進行期間，讓 NPC 自動面向玩家")]
     public bool npcFacePlayerDuringChallenge = true;
-    [Tooltip("若 NPC 模型正面方向相反（背對玩家），可設為 180 修正")]
     public float npcModelYawOffset = 0f;
 
     [Space(6)]
-    [Tooltip("選填：若玩家角色（playerbase 或手部模型）掛有 Animator，可綁定以播放玩家完成慶祝動作")]
     public Animator playerAnimator;
-    [Tooltip("玩家角色完成挑戰時播放的慶祝動作 Trigger 參數名稱")]
     public string playerCelebrateTrigger = "Celebrate";
 
-    [Header("5. 球體外觀、動態拖尾與生成點")]
-    [Tooltip("NPC 拋球的起點（建議綁定在 NPC 右手骨架 Hand_R 下，留空則使用物件上方 1.35m 處）")]
+    [Header("5. 球體互動設定（InteractableObject ＋ 觸屏互動鈕支援）")]
+    [Tooltip("準心對準飛來的小球時，互動鈕旁顯示的動作文字")]
+    public string ballInteractPrompt = "接球";
+    [Tooltip("球體互動碰撞半徑倍率（略大於視覺球體，方便在手機與 VR 中瞄準移動中的球）")]
+    [Range(1.0f, 2.5f)]
+    public float ballInteractColliderScale = 1.45f;
+    [Tooltip("取消勾選（預設）：球在射線範圍內皆可點擊互動鈕，需靠目測距離判斷時機（太早按會揮空）；勾選：僅在進入最佳接球距離窗口時才亮起互動鈕")]
+    public bool onlyInteractableInCatchWindow = false;
+    [Tooltip("允許未完全瞄準球心時，仍可用手把 A 鍵或鍵盤 E/空白鍵接球（觸屏用戶則一律透過互動鈕接球）")]
+    public bool allowOffCenterButtonCatch = true;
+    [Tooltip("選填：針對特定視知覺障礙覆寫球的互動提示文字")]
+    public List<DefectPromptOverride> ballDefectPromptOverrides = new List<DefectPromptOverride>();
+
+    [Header("6. 球體外觀、動態拖尾與生成點")]
     public Transform throwOrigin;
-    [Tooltip("球的 Prefab（留空時程式會自動生成一顆亮橘色測試球）")]
     public GameObject ballPrefab;
-    [Tooltip("球的物理直徑（公尺），預設 0.22m")]
     public float ballDiameter = 0.22f;
     public bool addMotionTrail = true;
     public bool randomizeBallScale = false;
 
-    [Header("6. 接球距離窗口與防連點冷卻")]
+    [Header("7. 接球距離窗口與防連點冷卻")]
     public float maxCatchDistance = 1.65f;
     public float minCatchDistance = 0.45f;
     public float missCooldown = 0.65f;
 
-    [Header("7. 提示文字與音效（選填）")]
+    [Header("8. 提示文字與音效（選填）")]
     public TextMeshProUGUI statusPromptText;
     public AudioSource audioSource;
     public AudioClip throwClip;
     public AudioClip catchSuccessClip;
     public AudioClip catchFailClip;
 
-    [Header("8. 完成挑戰後的對話與自訂事件")]
+    [Header("9. 完成挑戰後的對話與自訂事件")]
     public List<DialogueLine> onCompleteDialogue = new List<DialogueLine>();
     public UnityEvent onChallengeCompleted;
 
     private Camera playerCam;
+    private Collider[] playerColliders;
     private ThrownBall activeBall;
+    private InteractableObject activeBallInteractable;
     private Coroutine challengeLoopCoroutine;
     private bool isChallengeRunning = false;
     private int currentCatches = 0;
     private float nextAllowedCatchTime = 0f;
+    private int lastCatchAttemptFrame = -1;
     private BallSpeedProfile lastPickedProfile = BallSpeedProfile.Constant;
 
     void Awake()
@@ -142,10 +145,11 @@ public class BallCatchingChallenge : MonoBehaviour
         if (statusPromptText != null)
             statusPromptText.text = string.Empty;
 
-        if (playerAnimator == null)
+        PlayerMovement pm = FindAnyObjectByType<PlayerMovement>(FindObjectsInactive.Include);
+        if (pm != null)
         {
-            PlayerMovement pm = FindAnyObjectByType<PlayerMovement>(FindObjectsInactive.Include);
-            if (pm != null)
+            playerColliders = pm.GetComponentsInChildren<Collider>(true);
+            if (playerAnimator == null)
                 playerAnimator = pm.GetComponentInChildren<Animator>();
         }
     }
@@ -163,7 +167,7 @@ public class BallCatchingChallenge : MonoBehaviour
         isChallengeRunning = true;
         nextAllowedCatchTime = 0f;
 
-        UpdateStatusText($"準備接球！注意球速可能隨時變化（進度：0 / {requiredCatches}）");
+        UpdateStatusText($"準備接球！瞄準飛來的球並按互動鍵接球（進度：0 / {requiredCatches}）");
 
         if (challengeLoopCoroutine != null) StopCoroutine(challengeLoopCoroutine);
         challengeLoopCoroutine = StartCoroutine(ThrowLoop());
@@ -173,11 +177,7 @@ public class BallCatchingChallenge : MonoBehaviour
     {
         isChallengeRunning = false;
         if (challengeLoopCoroutine != null) StopCoroutine(challengeLoopCoroutine);
-        if (activeBall != null)
-        {
-            Destroy(activeBall.gameObject);
-            activeBall = null;
-        }
+        CleanupActiveBall();
         UpdateStatusText(string.Empty);
     }
 
@@ -186,7 +186,16 @@ public class BallCatchingChallenge : MonoBehaviour
         if (!isChallengeRunning || Time.timeScale == 0f) return;
         if (DialogueManager.IsDialogueOpen) return;
 
-        if (WasCatchInputPressedThisFrame())
+        // 若設定為「僅在接球距離窗口內才允許互動」，即時更新 InteractableObject 狀態
+        if (activeBall != null && activeBall.IsFlying && activeBallInteractable != null && onlyInteractableInCatchWindow)
+        {
+            float dist = activeBall.CurrentDistanceToPlayer;
+            bool inWindow = (dist <= maxCatchDistance && dist >= minCatchDistance) && (Time.unscaledTime >= nextAllowedCatchTime);
+            activeBallInteractable.SetInteractable(inWindow);
+        }
+
+        // 手把 / 鍵盤保底按鍵偵測（若 GazeInteractor 已對準球觸發互動，同幀鎖會自動防止重複判定）
+        if (allowOffCenterButtonCatch && WasGamepadOrKeyboardCatchPressed())
         {
             TryCatchActiveBall();
         }
@@ -194,7 +203,6 @@ public class BallCatchingChallenge : MonoBehaviour
 
     void LateUpdate()
     {
-        // 在挑戰進行期間（且未開啟對話框時），讓 NPC 平滑轉身面向玩家準備丟球
         if (isChallengeRunning && npcFacePlayerDuringChallenge && !DialogueManager.IsDialogueOpen && playerCam != null)
         {
             Vector3 toPlayer = playerCam.transform.position - transform.position;
@@ -207,7 +215,7 @@ public class BallCatchingChallenge : MonoBehaviour
         }
     }
 
-    private bool WasCatchInputPressedThisFrame()
+    private bool WasGamepadOrKeyboardCatchPressed()
     {
         if (Gamepad.current != null &&
             (Gamepad.current.buttonSouth.wasPressedThisFrame || Gamepad.current.rightShoulder.wasPressedThisFrame))
@@ -219,17 +227,6 @@ public class BallCatchingChallenge : MonoBehaviour
             (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
         {
             return true;
-        }
-
-        if (PlayerPrefs.GetInt("TouchEnabled", 0) == 1 && Touchscreen.current != null)
-        {
-            var touch = Touchscreen.current.primaryTouch;
-            if (touch.press.wasPressedThisFrame && touch.position.ReadValue().x >= Screen.width * 0.45f)
-            {
-                int id = touch.touchId.ReadValue();
-                if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject(id))
-                    return true;
-            }
         }
 
         return false;
@@ -244,10 +241,8 @@ public class BallCatchingChallenge : MonoBehaviour
             while (DialogueManager.IsDialogueOpen)
                 yield return null;
 
-            // 1. 先觸發 NPC 的丟球動作（手臂向後拉蓄力）
             TriggerAnimatorSafe(npcAnimator, npcThrowTrigger);
 
-            // 2. 等待手臂揮到前方的放球時間點，再正式生成並拋出球體
             if (throwReleaseDelay > 0.001f)
             {
                 yield return new WaitForSeconds(throwReleaseDelay);
@@ -257,7 +252,6 @@ public class BallCatchingChallenge : MonoBehaviour
 
             SpawnAndThrowSingleBall();
 
-            // 3. 等待這顆球被接住或飛過錯過
             while (activeBall != null && activeBall.IsFlying)
                 yield return null;
 
@@ -389,9 +383,6 @@ public class BallCatchingChallenge : MonoBehaviour
         {
             ballObj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             ballObj.name = $"DepthPerceptionBall_{chosenProfile}";
-            Collider col = ballObj.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-
             Renderer rend = ballObj.GetComponent<Renderer>();
             if (rend != null)
             {
@@ -402,6 +393,9 @@ public class BallCatchingChallenge : MonoBehaviour
         float scaleMultiplier = randomizeBallScale ? Random.Range(0.82f, 1.22f) : 1.0f;
         float finalDiameter = ballDiameter * scaleMultiplier;
         ballObj.transform.localScale = Vector3.one * finalDiameter;
+
+        // 配置 Interactable 圖層、防撞碰撞器與 InteractableObject 元件，讓準心與觸屏互動鈕可直接接球
+        SetupBallAsInteractable(ballObj);
 
         if (addMotionTrail && ballObj.GetComponent<TrailRenderer>() == null)
         {
@@ -415,7 +409,7 @@ public class BallCatchingChallenge : MonoBehaviour
         PlaySound(throwClip);
 
         string pitchTag = showPitchTypeHint ? $"【{GetProfileDisplayName(chosenProfile)}】" : string.Empty;
-        UpdateStatusText($"{pitchTag}球飛過來了！看準距離按 [A / E] 接球（進度：{currentCatches} / {requiredCatches}）");
+        UpdateStatusText($"{pitchTag}球飛過來了！看準距離按互動鍵接球（進度：{currentCatches} / {requiredCatches}）");
 
         activeBall.Launch(
             actualOrigin,
@@ -428,6 +422,78 @@ public class BallCatchingChallenge : MonoBehaviour
             customSpeedCurve,
             onMissed: HandleBallMissed
         );
+    }
+
+    private void SetupBallAsInteractable(GameObject ballObj)
+    {
+        // 1. 設定為 Interactable 圖層（支援子物件結構）
+        int interactableLayer = LayerMask.NameToLayer("Interactable");
+        if (interactableLayer != -1)
+        {
+            SetLayerRecursively(ballObj, interactableLayer);
+        }
+        else
+        {
+            Debug.LogWarning("[BallCatchingChallenge] 找不到名為 'Interactable' 的 Layer，GazeInteractor 可能無法偵測到球體！");
+        }
+
+        // 2. 確保有非 Trigger 的 SphereCollider 供 GazeInteractor SphereCast 偵測
+        SphereCollider sphereCol = ballObj.GetComponent<SphereCollider>();
+        if (sphereCol == null)
+        {
+            Collider[] existingCols = ballObj.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < existingCols.Length; i++)
+            {
+                Destroy(existingCols[i]);
+            }
+            sphereCol = ballObj.AddComponent<SphereCollider>();
+        }
+        sphereCol.isTrigger = false;
+        sphereCol.radius = 0.5f * ballInteractColliderScale;
+
+        // 3. 忽略球體與玩家角色的物理碰撞，防止球飛到胸口時頂開玩家
+        if (playerColliders != null)
+        {
+            Collider[] ballCols = ballObj.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < ballCols.Length; i++)
+            {
+                for (int j = 0; j < playerColliders.Length; j++)
+                {
+                    if (ballCols[i] != null && playerColliders[j] != null)
+                    {
+                        Physics.IgnoreCollision(ballCols[i], playerColliders[j], true);
+                    }
+                }
+            }
+        }
+
+// 4. 掛載並設定 InteractableObject，將 onInteract 綁定至 TryCatchActiveBall()
+     InteractableObject interactable = ballObj.GetComponent<InteractableObject>();
+     if (interactable == null)
+         interactable = ballObj.AddComponent<InteractableObject>();
+
+     interactable.isInteractable = !onlyInteractableInCatchWindow;
+     interactable.defaultPrompt = string.IsNullOrWhiteSpace(ballInteractPrompt) ? "接球" : ballInteractPrompt;
+        if (ballDefectPromptOverrides != null && ballDefectPromptOverrides.Count > 0)
+        {
+            interactable.defectOverrides = new List<DefectPromptOverride>(ballDefectPromptOverrides);
+        }
+
+        if (interactable.onInteract == null)
+            interactable.onInteract = new UnityEvent();
+        interactable.onInteract.RemoveListener(TryCatchActiveBall);
+        interactable.onInteract.AddListener(TryCatchActiveBall);
+
+        activeBallInteractable = interactable;
+    }
+
+    private void SetLayerRecursively(GameObject obj, int layer)
+    {
+        obj.layer = layer;
+        foreach (Transform child in obj.transform)
+        {
+            SetLayerRecursively(child.gameObject, layer);
+        }
     }
 
     private void AttachMotionTrail(GameObject ballObj, float diameter)
@@ -455,9 +521,16 @@ public class BallCatchingChallenge : MonoBehaviour
         trail.colorGradient = grad;
     }
 
-    private void TryCatchActiveBall()
+    /// <summary>
+    /// 嘗試接住飛行中的球（由 InteractableObject.onInteract 互動鈕、手把 A 鍵或鍵盤觸發）
+    /// </summary>
+    public void TryCatchActiveBall()
     {
-        if (activeBall == null || !activeBall.IsFlying) return;
+        // 同幀防重複觸發保護
+        if (lastCatchAttemptFrame == Time.frameCount) return;
+        lastCatchAttemptFrame = Time.frameCount;
+
+        if (!isChallengeRunning || activeBall == null || !activeBall.IsFlying) return;
 
         if (Time.unscaledTime < nextAllowedCatchTime)
             return;
@@ -467,9 +540,7 @@ public class BallCatchingChallenge : MonoBehaviour
 
         if (dist <= maxCatchDistance && dist >= minCatchDistance)
         {
-            activeBall.MarkAsCaught();
-            Destroy(activeBall.gameObject);
-            activeBall = null;
+            CleanupActiveBall();
 
             currentCatches++;
             PlaySound(catchSuccessClip);
@@ -485,7 +556,7 @@ public class BallCatchingChallenge : MonoBehaviour
         {
             nextAllowedCatchTime = Time.unscaledTime + missCooldown;
             PlaySound(catchFailClip);
-            UpdateStatusText($"✖ 太早出手了！球還在 {dist:F1} 公尺外，等靠近一點再接");
+            UpdateStatusText($"✖ 太早出手了！球還在 {dist:F1} 公尺外，等靠近一點再按互動鍵");
         }
         else
         {
@@ -495,12 +566,26 @@ public class BallCatchingChallenge : MonoBehaviour
         }
     }
 
+    private void CleanupActiveBall()
+    {
+        if (activeBallInteractable != null)
+        {
+            activeBallInteractable.SetInteractable(false);
+            activeBallInteractable = null;
+        }
+
+        if (activeBall != null)
+        {
+            activeBall.MarkAsCaught();
+            Destroy(activeBall.gameObject);
+            activeBall = null;
+        }
+    }
+
     private void HandleBallMissed(ThrownBall ball)
     {
         string pitchName = ball != null ? GetProfileDisplayName(ball.ActiveProfile) : "球";
-        if (ball != null)
-            Destroy(ball.gameObject);
-        activeBall = null;
+        CleanupActiveBall();
 
         if (isChallengeRunning && currentCatches < requiredCatches)
         {
@@ -514,7 +599,6 @@ public class BallCatchingChallenge : MonoBehaviour
         isChallengeRunning = false;
         UpdateStatusText("✔ 深度知覺變速接球挑戰完成！");
 
-        // 同時觸發 NPC 與玩家角色的慶祝動畫
         TriggerAnimatorSafe(npcAnimator, npcCelebrateTrigger);
         TriggerAnimatorSafe(playerAnimator, playerCelebrateTrigger);
 
