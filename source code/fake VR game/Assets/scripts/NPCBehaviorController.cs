@@ -18,18 +18,15 @@ public class NPCBehaviorController : MonoBehaviour
     public string waveTriggerParam = "Wave";
 
     [Header("自動走路與巡邏設定（需掛載 NavMeshAgent）")]
-    [Tooltip("依序拖入場景中的巡邏路點（Point_01, Point_02...）；留空則維持定點站立")]
     public List<Transform> waypoints = new List<Transform>();
     public PatrolMode patrolMode = PatrolMode.Loop;
-    [Tooltip("抵達每個路點後停留幾秒再繼續前進")]
     public float waitTimeAtWaypoint = 2.5f;
-    [Tooltip("走路速度參數的平滑過渡速度")]
     public float animSpeedDamp = 8f;
 
     [Header("轉向與對話後恢復行為設定（選填）")]
-    [Tooltip("【選填】勾選後，NPC 在「對話進行中」會轉身面向玩家；取消勾選則對話時保持原本朝向不轉身")]
+    [Tooltip("【預設設定】NPC 在「對話進行中」是否轉身面向玩家（若單句台詞有設覆寫則以單句為準）")]
     public bool facePlayerDuringDialogue = true;
-    [Tooltip("【選填】勾選後，非對話期間只要玩家靠近 Notice Radius 內也會轉頭面向玩家")]
+    [Tooltip("【選填】非對話期間只要玩家靠近 Notice Radius 內也會轉頭面向玩家")]
     public bool facePlayerWhenApproaching = false;
     [Tooltip("定點 NPC 對話結束後，是否自動轉回一開始站立的預設朝向")]
     public bool returnToInitialRotation = true;
@@ -38,7 +35,6 @@ public class NPCBehaviorController : MonoBehaviour
     [Tooltip("轉回原本方向的角度誤差小於此值（度）時，才開始邁步繼續行走")]
     public float resumeWalkAngleThreshold = 5f;
     public float turnSpeed = 5f;
-    [Tooltip("若匯入的 3D 模型正面方向相反（背對玩家），可設為 180 修正")]
     public float modelYawOffset = 0f;
 
     [Header("靠近揮手設定")]
@@ -59,6 +55,7 @@ public class NPCBehaviorController : MonoBehaviour
     private float smoothedMoveSpeed = 0f;
 
     private bool isThisNpcTalking = false;
+    private DialogueFacePlayerMode currentLineFaceOverride = DialogueFacePlayerMode.FollowNPCSetting;
     private bool isRecoveringFromDialogue = false;
     private float postDialogueWaitTimer = 0f;
     private float talkingStartTime = -99f;
@@ -102,13 +99,11 @@ public class NPCBehaviorController : MonoBehaviour
 
     void Update()
     {
-        // 1. 偵測對話是否已結束
         if (isThisNpcTalking && (Time.unscaledTime - talkingStartTime > 0.1f) && !DialogueManager.IsDialogueOpen)
         {
             StopTalking();
         }
 
-        // 2. 更新巡邏移動、對話後等待與動畫速度
         UpdatePatrolAndLocomotion();
 
         if (playerCamera == null) return;
@@ -117,8 +112,14 @@ public class NPCBehaviorController : MonoBehaviour
         toPlayer.y = 0f;
         float distance = toPlayer.magnitude;
 
-        // 3. 身體朝向控制（依據選填開關決定是否面向玩家）
-        bool shouldFacePlayer = (facePlayerDuringDialogue && isThisNpcTalking)
+        // 計算對話期間的有效面向狀態（單句覆寫 > NPC 自身設定，完全由同一處控制旋轉，零衝突）
+        bool effectiveDialogueFacing = facePlayerDuringDialogue;
+        if (currentLineFaceOverride == DialogueFacePlayerMode.FacePlayer)
+            effectiveDialogueFacing = true;
+        else if (currentLineFaceOverride == DialogueFacePlayerMode.DoNotFacePlayer)
+            effectiveDialogueFacing = false;
+
+        bool shouldFacePlayer = (effectiveDialogueFacing && isThisNpcTalking)
                              || (facePlayerWhenApproaching && distance <= noticeRadius);
 
         if (shouldFacePlayer)
@@ -129,27 +130,22 @@ public class NPCBehaviorController : MonoBehaviour
                 transform.rotation = Quaternion.Slerp(transform.rotation, lookRot, turnSpeed * Time.deltaTime);
             }
         }
+        else if (isThisNpcTalking)
+        {
+            transform.rotation = Quaternion.Slerp(transform.rotation, preDialogueRotation, turnSpeed * Time.deltaTime);
+        }
         else if (isRecoveringFromDialogue)
         {
             if (postDialogueWaitTimer <= 0f)
             {
-                if (facePlayerDuringDialogue)
-                {
-                    transform.rotation = Quaternion.Slerp(transform.rotation, preDialogueRotation, turnSpeed * Time.deltaTime);
-                }
-                else
-                {
-                    // 若對話期間未轉身，等待結束後直接解除恢復狀態
-                    isRecoveringFromDialogue = false;
-                }
+                transform.rotation = Quaternion.Slerp(transform.rotation, preDialogueRotation, turnSpeed * Time.deltaTime);
             }
         }
-        else if (!HasValidPatrolSetup() && returnToInitialRotation && (facePlayerDuringDialogue || facePlayerWhenApproaching))
+        else if (!HasValidPatrolSetup() && returnToInitialRotation)
         {
             transform.rotation = Quaternion.Slerp(transform.rotation, initialRotation, turnSpeed * Time.deltaTime);
         }
 
-        // 4. 靠近揮手致意（僅在站立停留且非對話/恢復中觸發）
         if (waveWhenPlayerApproaches)
         {
             bool isStandingStill = smoothedMoveSpeed < 0.15f;
@@ -194,14 +190,10 @@ public class NPCBehaviorController : MonoBehaviour
             }
             else
             {
-                float angleDiff = facePlayerDuringDialogue
-                    ? Quaternion.Angle(transform.rotation, preDialogueRotation)
-                    : 0f;
-
+                float angleDiff = Quaternion.Angle(transform.rotation, preDialogueRotation);
                 if (angleDiff <= resumeWalkAngleThreshold)
                 {
-                    if (facePlayerDuringDialogue)
-                        transform.rotation = preDialogueRotation;
+                    transform.rotation = preDialogueRotation;
                     isRecoveringFromDialogue = false;
                     navAgent.isStopped = false;
                 }
@@ -292,9 +284,11 @@ public class NPCBehaviorController : MonoBehaviour
         SetBoolSafe(talkingHash, true);
     }
 
-    public void ApplyDialogueLine(DialogueLine line)
+    public void ApplyDialogueLine(DialogueLine line, DialogueFacePlayerMode faceModeOverride = DialogueFacePlayerMode.FollowNPCSetting)
     {
         StartTalking();
+        currentLineFaceOverride = faceModeOverride;
+
         if (line == null) return;
 
         SetIntSafe(talkStyleHash, line.talkAnimIndex);
@@ -308,6 +302,7 @@ public class NPCBehaviorController : MonoBehaviour
     public void StopTalking()
     {
         isThisNpcTalking = false;
+        currentLineFaceOverride = DialogueFacePlayerMode.FollowNPCSetting;
         SetBoolSafe(talkingHash, false);
         SetIntSafe(talkStyleHash, 0);
 

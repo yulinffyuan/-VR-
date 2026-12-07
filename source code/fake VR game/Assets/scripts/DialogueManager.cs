@@ -6,6 +6,13 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
 
+public enum DialogueFacePlayerMode
+{
+    FollowNPCSetting = 0, // 依照該 NPC 身上 NPCBehaviorController 的設定（預設，完全不衝突）
+    FacePlayer = 1,       // 此對話／此句台詞強制轉身面向玩家
+    DoNotFacePlayer = 2   // 此對話／此句台詞不面向玩家（維持原朝向或轉回原朝向）
+}
+
 [System.Serializable]
 public class DialogueLine
 {
@@ -16,7 +23,10 @@ public class DialogueLine
     [Tooltip("對話內容（支援 Rich Text 顏色標記，例如 <color=#FFD659>紅色原子筆</color>）")]
     public string content;
 
-    [Header("NPC 動畫連動（選填，一般物件對話留 0 即可）")]
+    [Header("NPC 轉向與動畫連動（選填）")]
+    [Tooltip("選擇講這句台詞時 NPC 是否面向玩家（預設 FollowNPCSetting = 依 NPC 自身設定，不衝突）")]
+    public DialogueFacePlayerMode facePlayerMode = DialogueFacePlayerMode.FollowNPCSetting;
+
     [Tooltip("對應 Animator 的 TalkStyle 整數（0 = 一般說話，1 = 激動爭辯/強調，2 = 其他說話動作）")]
     public int talkAnimIndex = 0;
 
@@ -40,6 +50,10 @@ public class DialogueManager : MonoBehaviour
     [Header("對話期間自動隱藏的 UI（選填，留空會自動尋找 TouchUICanvas）")]
     public GameObject touchUICanvas;
 
+    [Header("NPC 面向玩家預設規則（不與 NPCBehaviorController 衝突）")]
+    [Tooltip("當單句台詞與 DialogueTrigger 皆設為 FollowNPCSetting 時的預設行為（建議維持 FollowNPCSetting）")]
+    public DialogueFacePlayerMode defaultFacePlayerMode = DialogueFacePlayerMode.FollowNPCSetting;
+
     [Header("打字機與動畫設定")]
     public float typingInterval = 0.035f;
     public float panelFadeSpeed = 14f;
@@ -51,7 +65,9 @@ public class DialogueManager : MonoBehaviour
     private Action onDialogueCompleteCallback;
     private Action<DialogueLine> onLineStartedCallback;
     private Coroutine typingCoroutine;
-    private RectTransform dialogueRect;
+
+    private NPCBehaviorController activeSpeakerNpc;
+    private DialogueFacePlayerMode activeDialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting;
 
     private bool isOpen = false;
     private bool isTyping = false;
@@ -69,30 +85,11 @@ public class DialogueManager : MonoBehaviour
 
         if (dialogueCanvasGroup != null)
         {
-            dialogueRect = dialogueCanvasGroup.GetComponent<RectTransform>();
-
-            // 關鍵修正：alpha 永遠維持 1f，避免 Unity 6 CanvasRenderer 剔除並丟失 World Space 的 TexCoord1 通道
-            dialogueCanvasGroup.alpha = 1f;
+            dialogueCanvasGroup.alpha = 0f;
             dialogueCanvasGroup.blocksRaycasts = false;
             dialogueCanvasGroup.interactable = false;
 
-            if (dialogueRect != null)
-            {
-                dialogueRect.localScale = Vector3.one;
-            }
-
             SetupPanelClickHandler(dialogueCanvasGroup.gameObject);
-            StartCoroutine(HideAfterFirstFrame());
-        }
-    }
-
-    private IEnumerator HideAfterFirstFrame()
-    {
-        // 等待第一幀完成 World Space Canvas 初始化後，改用縮放為 0 隱藏（不將 alpha 設為 0）
-        yield return new WaitForEndOfFrame();
-        if (!isOpen && dialogueRect != null)
-        {
-            dialogueRect.localScale = Vector3.zero;
         }
     }
 
@@ -144,6 +141,16 @@ public class DialogueManager : MonoBehaviour
 
     void Update()
     {
+        if (dialogueCanvasGroup != null)
+        {
+            float targetAlpha = isOpen ? 1f : 0f;
+            dialogueCanvasGroup.alpha = Mathf.MoveTowards(
+                dialogueCanvasGroup.alpha,
+                targetAlpha,
+                panelFadeSpeed * Time.unscaledDeltaTime
+            );
+        }
+
         if (!isOpen || Time.timeScale == 0f) return;
         if (Time.frameCount <= ignoreInputUntilFrame) return;
 
@@ -204,7 +211,15 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
-    public void StartDialogue(List<DialogueLine> lines, Action onComplete = null, Action<DialogueLine> onLineStarted = null)
+    /// <summary>
+    /// 開始播放一組對話序列（完全相容既有呼叫方式，並可選填傳入說話 NPC 與整段對話面向模式）
+    /// </summary>
+    public void StartDialogue(
+        List<DialogueLine> lines,
+        Action onComplete = null,
+        Action<DialogueLine> onLineStarted = null,
+        NPCBehaviorController speakerNpc = null,
+        DialogueFacePlayerMode dialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting)
     {
         if (dialogueCanvasGroup == null || dialogueBodyText == null)
         {
@@ -238,19 +253,13 @@ public class DialogueManager : MonoBehaviour
         }
         dialogueCanvasGroup.transform.SetAsLastSibling();
 
-        // 恢復正常縮放並保持 alpha = 1f（不切換 SetActive，避免破壞 CanvasRenderer 頂點通道）
-        dialogueCanvasGroup.alpha = 1f;
-        if (dialogueRect == null) dialogueRect = dialogueCanvasGroup.GetComponent<RectTransform>();
-        if (dialogueRect != null)
-        {
-            dialogueRect.localScale = GameModeManager.Instance != null
-                ? GameModeManager.Instance.GetDialoguePanelTargetScale()
-                : Vector3.one;
-        }
-        PrepareWorldSpaceTMP();
-
         onDialogueCompleteCallback = onComplete;
         onLineStartedCallback = onLineStarted;
+        activeSpeakerNpc = speakerNpc;
+        activeDialogueFaceMode = (dialogueFaceMode != DialogueFacePlayerMode.FollowNPCSetting)
+            ? dialogueFaceMode
+            : defaultFacePlayerMode;
+
         isOpen = true;
         ignoreInputUntilFrame = Time.frameCount + 1;
 
@@ -260,38 +269,6 @@ public class DialogueManager : MonoBehaviour
         dialogueCanvasGroup.interactable = true;
 
         DisplayNextLine();
-    }
-
-    private void PrepareWorldSpaceTMP()
-    {
-        if (dialogueCanvasGroup == null) return;
-
-        Canvas parentCanvas = dialogueCanvasGroup.GetComponentInParent<Canvas>();
-        if (parentCanvas != null)
-        {
-            parentCanvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1
-                                                 | AdditionalCanvasShaderChannels.Normal
-                                                 | AdditionalCanvasShaderChannels.Tangent;
-        }
-
-        Canvas.ForceUpdateCanvases();
-
-        TMP_Text[] panelTexts = dialogueCanvasGroup.GetComponentsInChildren<TMP_Text>(true);
-        for (int i = 0; i < panelTexts.Length; i++)
-        {
-            TMP_Text tmp = panelTexts[i];
-            if (tmp == null) continue;
-
-            // 確保文字在 3D World Space 下微幅浮在深灰底板前方，避免共面遮擋
-            Vector3 lp = tmp.rectTransform.localPosition;
-            if (lp.z >= -1f)
-            {
-                tmp.rectTransform.localPosition = new Vector3(lp.x, lp.y, -5f);
-            }
-
-            tmp.UpdateMeshPadding();
-            tmp.ForceMeshUpdate(true, true);
-        }
     }
 
     public void AdvanceDialogue()
@@ -304,8 +281,7 @@ public class DialogueManager : MonoBehaviour
             if (dialogueBodyText != null)
             {
                 dialogueBodyText.text = currentFullText;
-                dialogueBodyText.UpdateMeshPadding();
-                dialogueBodyText.ForceMeshUpdate(true, true);
+                dialogueBodyText.ForceMeshUpdate();
                 dialogueBodyText.maxVisibleCharacters = dialogueBodyText.textInfo.characterCount;
             }
             isTyping = false;
@@ -328,11 +304,16 @@ public class DialogueManager : MonoBehaviour
 
         bool hasSpeaker = !string.IsNullOrWhiteSpace(line.speakerName);
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
-        if (speakerNameText != null && hasSpeaker)
+        if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
+
+        // 解析此句台詞的最終面向規則：單句設定 > 整段對話設定 > NPC 自身設定
+        DialogueFacePlayerMode resolvedFaceMode = (line.facePlayerMode != DialogueFacePlayerMode.FollowNPCSetting)
+            ? line.facePlayerMode
+            : activeDialogueFaceMode;
+
+        if (activeSpeakerNpc != null)
         {
-            speakerNameText.text = line.speakerName;
-            speakerNameText.UpdateMeshPadding();
-            speakerNameText.ForceMeshUpdate(true, true);
+            activeSpeakerNpc.ApplyDialogueLine(line, resolvedFaceMode);
         }
 
         onLineStartedCallback?.Invoke(line);
@@ -350,8 +331,7 @@ public class DialogueManager : MonoBehaviour
         {
             dialogueBodyText.text = fullText;
             dialogueBodyText.maxVisibleCharacters = 0;
-            dialogueBodyText.UpdateMeshPadding();
-            dialogueBodyText.ForceMeshUpdate(true, true);
+            dialogueBodyText.ForceMeshUpdate();
 
             int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
             for (int i = 1; i <= totalVisibleChars; i++)
@@ -372,18 +352,18 @@ public class DialogueManager : MonoBehaviour
 
         if (dialogueCanvasGroup != null)
         {
-            // 保持 alpha = 1f 不被系統剔除，改以縮放歸零隱藏
-            dialogueCanvasGroup.alpha = 1f;
             dialogueCanvasGroup.blocksRaycasts = false;
             dialogueCanvasGroup.interactable = false;
         }
 
-        if (dialogueRect != null)
+        if (activeSpeakerNpc != null)
         {
-            dialogueRect.localScale = Vector3.zero;
+            activeSpeakerNpc.StopTalking();
+            activeSpeakerNpc = null;
         }
+        activeDialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting;
 
-        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
         SetTouchUIVisible(isTouchEnabled);
 
         onLineStartedCallback = null;

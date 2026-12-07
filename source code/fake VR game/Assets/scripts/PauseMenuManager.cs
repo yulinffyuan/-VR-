@@ -244,7 +244,7 @@ public class PauseMenuManager : MonoBehaviour
             joystickSensitivitySlider.value = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
 
         bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 1) == 1);
         bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
         if (vrToggle != null) vrToggle.SetIsOnWithoutNotify(isVR);

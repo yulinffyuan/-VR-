@@ -40,7 +40,7 @@ public class GazeInteractor : MonoBehaviour
     void Start()
     {
         isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
-        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
 
         if (promptCanvasGroup != null)
         {

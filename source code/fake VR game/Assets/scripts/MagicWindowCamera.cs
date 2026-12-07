@@ -143,7 +143,7 @@ public class MagicWindowCamera : MonoBehaviour
         currentFineTuneSpeed = baseFineTuneSpeed * joySens;
         currentTouchSensitivity = touchSensitivity * joySens;
         gyroSensitivity = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
-        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
         isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
         if (PlayerPrefs.HasKey("InvertY"))

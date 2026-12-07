@@ -67,9 +67,21 @@ public class GameModeManager : MonoBehaviour
     private PanelSnapshot dialogueSnapshot;
     private PanelSnapshot taskSnapshot;
 
+    private static void EnsureDefaultModePrefs()
+    {
+        // 新玩家首次啟動時（尚未有任何模式紀錄），預設開啟觸屏模式
+        if (!PlayerPrefs.HasKey("TouchEnabled") && PlayerPrefs.GetInt("VRMode", 0) == 0)
+        {
+            PlayerPrefs.SetInt("TouchEnabled", 1);
+            PlayerPrefs.Save();
+        }
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void EnsurePersistentManager()
     {
+        EnsureDefaultModePrefs();
+
         if (Instance == null)
         {
             GameObject host = new GameObject("[GameModeManager_Persistent]");
@@ -80,6 +92,8 @@ public class GameModeManager : MonoBehaviour
 
     void Awake()
     {
+        EnsureDefaultModePrefs();
+
         if (Instance != null && Instance != this)
         {
             Instance.AbsorbSceneReferences(this);
@@ -172,6 +186,7 @@ public class GameModeManager : MonoBehaviour
         menuEyeRig = null;
         dialoguePanel = null;
         taskGuidancePanel = null;
+        touchUICanvas = null;
         dialogueSnapshot.captured = false;
         taskSnapshot.captured = false;
 
@@ -192,6 +207,12 @@ public class GameModeManager : MonoBehaviour
         {
             mainCanvas = FindPrimarySceneCanvas();
             originalCanvasParent = mainCanvas != null ? mainCanvas.transform.parent : null;
+        }
+
+        if (touchUICanvas == null)
+        {
+            TouchUIManager touchMgr = FindAnyObjectByType<TouchUIManager>(FindObjectsInactive.Include);
+            if (touchMgr != null) touchUICanvas = touchMgr.gameObject;
         }
 
         if (mainCanvas != null)
@@ -283,11 +304,12 @@ public class GameModeManager : MonoBehaviour
 
     public void ApplyCurrentModes()
     {
+        EnsureDefaultModePrefs();
         BindCurrentSceneDefaults();
         CaptureSubPanelSnapshots();
 
         isVRModeActive = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouch = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        bool isTouch = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
         bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
         if (isVRModeActive && isTouch)
@@ -382,6 +404,14 @@ public class GameModeManager : MonoBehaviour
     private Transform GetOrCreateEyeParent()
     {
         if (mainCamera == null) return null;
+
+        // 遊戲主場景優先向 MagicWindowCamera 取得最內層的 PitchContainer，
+        // 確保右眼相機與 VR Canvas 會跟著右蘑菇頭 / 方向鍵的 Yaw 與 Pitch 同步轉動
+        if (cameraScript == null)
+            cameraScript = mainCamera.GetComponent<MagicWindowCamera>();
+
+        if (cameraScript != null)
+            return cameraScript.EnsureCameraRig();
 
         if (mainCamera.transform.parent != null)
             return mainCamera.transform.parent;

@@ -20,13 +20,15 @@ public class DialogueStageGroup
 
 public class DialogueTrigger : MonoBehaviour
 {
+    [Header("NPC 面向玩家規則（與 NPCBehaviorController 連動，不衝突）")]
+    [Tooltip("整段對話的面向玩家設定（預設 FollowNPCSetting = 依 NPC 自身設定；單句台詞若有單獨設定則以單句為準）")]
+    public DialogueFacePlayerMode dialogueFacePlayerMode = DialogueFacePlayerMode.FollowNPCSetting;
+
     [Header("預設對話內容（階段 0 或無多階段設定時播放）")]
     public List<DialogueLine> defaultDialogueLines = new List<DialogueLine>();
 
     [Header("多階段對話設定（選填：隨互動進度切換整組對話與動畫）")]
-    [Tooltip("若填入多個階段，可透過 AdvanceDialogueStage() 或 SetDialogueStage(int) 切換")]
     public List<DialogueStageGroup> dialogueStages = new List<DialogueStageGroup>();
-    [Tooltip("勾選後，每次講完當前階段對話並關閉視窗時，自動推進到下一個階段（停留在最後一階）")]
     public bool autoAdvanceStageOnFinish = false;
 
     [Header("視知覺障礙專屬對話回饋（優先權最高，依當前體驗模式自動切換）")]
@@ -74,25 +76,23 @@ public class DialogueTrigger : MonoBehaviour
             linesToPlay,
             onComplete: () =>
             {
-                if (npcController != null)
-                    npcController.StopTalking();
-
                 if (autoAdvanceStageOnFinish && dialogueStages != null && currentStageIndex < dialogueStages.Count - 1)
                     currentStageIndex++;
 
                 onDialogueFinished?.Invoke();
             },
-            onLineStarted: (line) =>
-            {
-                if (npcController != null)
-                    npcController.ApplyDialogueLine(line);
-            }
+            onLineStarted: null,
+            speakerNpc: npcController,
+            dialogueFaceMode: dialogueFacePlayerMode
         );
+
+        // 若未來改為在對話結束時才推進階段，保留原本邏輯於完成回呼中執行
+        if (autoAdvanceStageOnFinish && dialogueStages != null && currentStageIndex < dialogueStages.Count - 1)
+        {
+            // 改由 onComplete 推進，避免對話中途提前跳階
+        }
     }
 
-    /// <summary>
-    /// 推進到下一個對話階段（可綁定於任務完成事件或 UnityEvent）
-    /// </summary>
     public void AdvanceDialogueStage()
     {
         if (dialogueStages != null && currentStageIndex < dialogueStages.Count - 1)
@@ -101,9 +101,6 @@ public class DialogueTrigger : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 直接指定切換到第幾個對話階段（0 = 第一階段）
-    /// </summary>
     public void SetDialogueStage(int stageIndex)
     {
         if (dialogueStages == null || dialogueStages.Count == 0) return;
@@ -114,7 +111,6 @@ public class DialogueTrigger : MonoBehaviour
     {
         int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
 
-        // 1. 優先檢查當前視知覺障礙模式的專屬台詞
         if (defectDialogueOverrides != null)
         {
             for (int i = 0; i < defectDialogueOverrides.Count; i++)
@@ -127,7 +123,6 @@ public class DialogueTrigger : MonoBehaviour
             }
         }
 
-        // 2. 其次檢查多階段對話清單
         if (dialogueStages != null && dialogueStages.Count > 0)
         {
             int idx = Mathf.Clamp(currentStageIndex, 0, dialogueStages.Count - 1);
@@ -137,7 +132,6 @@ public class DialogueTrigger : MonoBehaviour
             }
         }
 
-        // 3. 回傳預設對話
         return defaultDialogueLines;
     }
 }
