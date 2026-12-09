@@ -1,5 +1,22 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!114 &-5097779653271960328
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cce420cb309f12f4c9d932dece95975a, type: 3}
+  m_Name: VisualAfterimageRenderFeature
+  m_EditorClassIdentifier: Assembly-CSharp::VisualAfterimageRenderFeature
+  m_Active: 1
+  settings:
+    shader: {fileID: 4800000, guid: 78581b1b563459b41a4e5afe27eb56fb, type: 3}
+    maxPersistence: 0.88
+    chromaticStrength: 1
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -28,7 +45,8 @@ MonoBehaviour:
   - {fileID: 5777816703874603681}
   - {fileID: 4366547845352484365}
   - {fileID: 6912410996160907774}
-  m_RendererFeatureMap: a19ac313aeed2e500d6efb602118993cfec9ac6f2dd1ed5fl
+  - {fileID: -5097779653271960328}
+  m_RendererFeatureMap: a19ac313aeed2e500d6efb602118993cfec9ac6f2dd1ed5ff8c4821f6a0c41b9l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3

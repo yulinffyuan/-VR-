@@ -144,12 +144,12 @@ TextureImporter:
       name: Akey_0
       rect:
         serializedVersion: 2
-        x: 0
-        y: 0
-        width: 172
-        height: 200
+        x: 3
+        y: 15
+        width: 169
+        height: 170
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -166,7 +166,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 
+    spriteID: 7f2195ebc97c81b429345d59a3ba9394
     internalID: 0
     vertices: []
     indices: 

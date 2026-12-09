@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
@@ -7,14 +8,24 @@ public class TaskWaypointGuide : MonoBehaviour
 {
     public static TaskWaypointGuide Instance { get; private set; }
 
+    private class MarkerSlot
+    {
+        public RectTransform rect;
+        public CanvasGroup canvasGroup;
+        public RectTransform arrow;
+        public TextMeshProUGUI distText;
+        public float currentAlpha;
+        public bool wasVisibleLastFrame;
+    }
+
     [Header("全域總開關（可隨時在程式或 Inspector 切換）")]
-    [Tooltip("關閉後，無論當前任務步驟是否有設定導引目標，都會強制隱藏導引物")]
+    [Tooltip("關閉後，無論當前任務步驟是否有設定導引目標，都會強制隱藏所有導引物")]
     public bool isGuideMasterEnabled = true;
 
-    [Header("相機與 UI 參考")]
+    [Header("相機與 UI 模板參考")]
     [Tooltip("請拖入 Main Camera")]
     public Camera mainCamera;
-    [Tooltip("請拖入 Canvas 下的 WaypointGuide_Root")]
+    [Tooltip("請拖入 Canvas 下的 WaypointGuide_Root（當有多個目標時會自動以此為模板複製）")]
     public RectTransform markerRect;
     public CanvasGroup markerCanvasGroup;
     [Tooltip("方向指示箭頭（當目標在畫面外時會自動旋轉指向目標方向）")]
@@ -33,8 +44,10 @@ public class TaskWaypointGuide : MonoBehaviour
 
     private Canvas parentCanvas;
     private RectTransform canvasRect;
-    private float targetAlpha = 0f;
-    private bool wasVisibleLastFrame = false;
+
+    private readonly List<MarkerSlot> markerPool = new List<MarkerSlot>();
+    private readonly List<Transform> additionalTargets = new List<Transform>();
+    private readonly List<Transform> resolvedTargetBuffer = new List<Transform>();
 
     void Awake()
     {
@@ -46,13 +59,7 @@ public class TaskWaypointGuide : MonoBehaviour
         Instance = this;
 
         CacheCanvasReferences();
-
-        if (markerCanvasGroup != null)
-        {
-            markerCanvasGroup.alpha = 0f;
-            markerCanvasGroup.blocksRaycasts = false;
-            markerCanvasGroup.interactable = false;
-        }
+        InitializePrimarySlot();
     }
 
     void Start()
@@ -61,6 +68,7 @@ public class TaskWaypointGuide : MonoBehaviour
             mainCamera = Camera.main;
 
         CacheCanvasReferences();
+        InitializePrimarySlot();
     }
 
     private void CacheCanvasReferences()
@@ -75,9 +83,33 @@ public class TaskWaypointGuide : MonoBehaviour
         }
     }
 
+    private void InitializePrimarySlot()
+    {
+        if (markerPool.Count > 0 || markerRect == null) return;
+
+        if (markerCanvasGroup == null)
+            markerCanvasGroup = markerRect.GetComponent<CanvasGroup>();
+
+        if (markerCanvasGroup != null)
+        {
+            markerCanvasGroup.alpha = 0f;
+            markerCanvasGroup.blocksRaycasts = false;
+            markerCanvasGroup.interactable = false;
+        }
+
+        markerPool.Add(new MarkerSlot
+        {
+            rect = markerRect,
+            canvasGroup = markerCanvasGroup,
+            arrow = directionArrow,
+            distText = distanceText,
+            currentAlpha = 0f,
+            wasVisibleLastFrame = false
+        });
+    }
+
     void Update()
     {
-        // Debug 模式下按 G 鍵可隨時開關隔牆導引物
         if (PlayerPrefs.GetInt("DebugMode", 0) == 1 && Keyboard.current != null)
         {
             if (Keyboard.current.gKey.wasPressedThisFrame)
@@ -86,61 +118,172 @@ public class TaskWaypointGuide : MonoBehaviour
             }
         }
 
-        UpdateWaypointProjection();
+        UpdateAllWaypointProjections();
     }
 
-    private void UpdateWaypointProjection()
+    private void UpdateAllWaypointProjections()
     {
         if (mainCamera == null) mainCamera = Camera.main;
         if (parentCanvas == null || canvasRect == null) CacheCanvasReferences();
+        if (markerPool.Count == 0) InitializePrimarySlot();
         if (mainCamera == null || markerRect == null || canvasRect == null) return;
 
-        Transform activeTarget = ResolveCurrentTarget();
+        BuildActiveTargetList();
 
-        if (!isGuideMasterEnabled || activeTarget == null || Time.timeScale == 0f)
+        // 確保物件池中有足夠的導引圖示可用
+        while (markerPool.Count < resolvedTargetBuffer.Count)
         {
-            targetAlpha = 0f;
-            wasVisibleLastFrame = false;
-            ApplySmoothAlpha();
-            return;
+            MarkerSlot cloned = CreateClonedMarkerSlot(markerPool.Count);
+            if (cloned == null) break;
+            markerPool.Add(cloned);
         }
 
-        // 1. 計算玩家與目標的實際距離
-        float distance = Vector3.Distance(mainCamera.transform.position, activeTarget.position);
-        if (distanceText != null)
-        {
-            distanceText.text = $"{distance:F1} m";
-        }
+        bool canShowAny = isGuideMasterEnabled && Time.timeScale > 0f;
 
-        // 靠近目標時自動淡出，讓玩家看清物體並對準準心
-        bool shouldShow = distance > hideNearDistance;
-        targetAlpha = shouldShow ? 1f : 0f;
-        ApplySmoothAlpha();
+        for (int i = 0; i < markerPool.Count; i++)
+        {
+            MarkerSlot slot = markerPool[i];
+            if (slot == null || slot.rect == null) continue;
 
-        // 剛顯示時刷新一次距離文字網格，確保 World Space 模式下字體清晰
-        if (shouldShow && !wasVisibleLastFrame && distanceText != null)
-        {
-            distanceText.UpdateMeshPadding();
-            distanceText.ForceMeshUpdate(true, true);
-        }
-        wasVisibleLastFrame = shouldShow;
+            Transform target = (canShowAny && i < resolvedTargetBuffer.Count) ? resolvedTargetBuffer[i] : null;
 
-        // 2. 依據目前 Canvas 渲染模式選擇對應的投影演算法
-        if (parentCanvas.renderMode == RenderMode.WorldSpace)
-        {
-            ProjectOntoWorldSpaceVRCanvas(activeTarget.position);
-        }
-        else
-        {
-            ProjectOntoOverlayCanvas(activeTarget.position);
+            if (target == null)
+            {
+                slot.wasVisibleLastFrame = false;
+                slot.currentAlpha = Mathf.MoveTowards(slot.currentAlpha, 0f, fadeSpeed * Time.deltaTime);
+                if (slot.canvasGroup != null)
+                    slot.canvasGroup.alpha = slot.currentAlpha;
+
+                // 額外複製出來的圖示在完全淡出後自動關閉，節省效能
+                if (i > 0 && slot.currentAlpha <= 0.005f && slot.rect.gameObject.activeSelf)
+                {
+                    slot.rect.gameObject.SetActive(false);
+                }
+                continue;
+            }
+
+            if (!slot.rect.gameObject.activeSelf)
+                slot.rect.gameObject.SetActive(true);
+
+            // 1. 計算玩家與該目標的實際距離
+            float distance = Vector3.Distance(mainCamera.transform.position, target.position);
+            if (slot.distText != null)
+            {
+                slot.distText.text = $"{distance:F1} m";
+            }
+
+            // 靠近該目標時自動淡出，避免擋住準心瞄準
+            bool shouldShow = distance > hideNearDistance;
+            float targetAlpha = shouldShow ? 1f : 0f;
+            slot.currentAlpha = Mathf.MoveTowards(slot.currentAlpha, targetAlpha, fadeSpeed * Time.deltaTime);
+            if (slot.canvasGroup != null)
+                slot.canvasGroup.alpha = slot.currentAlpha;
+
+            if (shouldShow && !slot.wasVisibleLastFrame && slot.distText != null)
+            {
+                slot.distText.UpdateMeshPadding();
+                slot.distText.ForceMeshUpdate(true, true);
+            }
+            slot.wasVisibleLastFrame = shouldShow;
+
+            // 2. 依據 Canvas 渲染模式投影該目標位置
+            if (parentCanvas.renderMode == RenderMode.WorldSpace)
+            {
+                ProjectOntoWorldSpaceVRCanvas(slot, target.position);
+            }
+            else
+            {
+                ProjectOntoOverlayCanvas(slot, target.position);
+            }
         }
     }
 
-    /// <summary>
-    /// VR 雙眼分屏模式：直接從雙眼中心節點將 3D 目標投射到 1920x1080 世界空間畫布平面上，
-    /// 不受 Camera.rect 半屏寬度與 FOV 影響，且自動限制在單眼可視安全框內
-    /// </summary>
-    private void ProjectOntoWorldSpaceVRCanvas(Vector3 targetWorldPos)
+    private MarkerSlot CreateClonedMarkerSlot(int index)
+    {
+        if (markerRect == null) return null;
+
+        GameObject cloneObj = Instantiate(markerRect.gameObject, markerRect.parent);
+        cloneObj.name = $"{markerRect.gameObject.name}_Clone_{index}";
+        cloneObj.transform.SetSiblingIndex(markerRect.GetSiblingIndex() + index);
+
+        RectTransform cloneRect = cloneObj.GetComponent<RectTransform>();
+        CanvasGroup cloneGroup = cloneObj.GetComponent<CanvasGroup>();
+        if (cloneGroup == null)
+            cloneGroup = cloneObj.AddComponent<CanvasGroup>();
+
+        cloneGroup.alpha = 0f;
+        cloneGroup.blocksRaycasts = false;
+        cloneGroup.interactable = false;
+
+        RectTransform cloneArrow = null;
+        if (directionArrow != null)
+        {
+            Transform foundArrow = FindDeepChildByName(cloneObj.transform, directionArrow.name);
+            if (foundArrow != null) cloneArrow = foundArrow.GetComponent<RectTransform>();
+        }
+
+        TextMeshProUGUI cloneDistText = null;
+        if (distanceText != null)
+        {
+            Transform foundText = FindDeepChildByName(cloneObj.transform, distanceText.name);
+            if (foundText != null) cloneDistText = foundText.GetComponent<TextMeshProUGUI>();
+        }
+        if (cloneDistText == null)
+        {
+            cloneDistText = cloneObj.GetComponentInChildren<TextMeshProUGUI>(true);
+        }
+
+        return new MarkerSlot
+        {
+            rect = cloneRect,
+            canvasGroup = cloneGroup,
+            arrow = cloneArrow,
+            distText = cloneDistText,
+            currentAlpha = 0f,
+            wasVisibleLastFrame = false
+        };
+    }
+
+    private Transform FindDeepChildByName(Transform parent, string targetName)
+    {
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform child = parent.GetChild(i);
+            if (child.name == targetName) return child;
+            Transform nested = FindDeepChildByName(child, targetName);
+            if (nested != null) return nested;
+        }
+        return null;
+    }
+
+    private void BuildActiveTargetList()
+    {
+        resolvedTargetBuffer.Clear();
+
+        if (manualOverrideTarget != null)
+        {
+            resolvedTargetBuffer.Add(manualOverrideTarget);
+        }
+        else if (TaskManager.Instance != null)
+        {
+            TaskStepData step = TaskManager.Instance.GetCurrentStepData();
+            if (step != null && step.showThroughWallGuide && step.waypointTarget != null)
+            {
+                resolvedTargetBuffer.Add(step.waypointTarget);
+            }
+        }
+
+        for (int i = 0; i < additionalTargets.Count; i++)
+        {
+            Transform extra = additionalTargets[i];
+            if (extra != null && extra.gameObject.activeInHierarchy && !resolvedTargetBuffer.Contains(extra))
+            {
+                resolvedTargetBuffer.Add(extra);
+            }
+        }
+    }
+
+    private void ProjectOntoWorldSpaceVRCanvas(MarkerSlot slot, Vector3 targetWorldPos)
     {
         Transform eyeCenter = canvasRect.parent != null ? canvasRect.parent : mainCamera.transform;
         Vector3 dirInEyeSpace = eyeCenter.InverseTransformPoint(targetWorldPos);
@@ -157,7 +300,6 @@ public class TaskWaypointGuide : MonoBehaviour
 
         if (!isBehind)
         {
-            // 計算視線射線與前方浮動 HUD 平面的交點，並換算為 1920x1080 局部像素座標
             float t = planeZ / dirInEyeSpace.z;
             projectedCanvasPos = new Vector2(
                 (dirInEyeSpace.x * t) / scaleX,
@@ -166,7 +308,6 @@ public class TaskWaypointGuide : MonoBehaviour
         }
         else
         {
-            // 目標在背後時，依 3D 空間中的左右上下方位推向畫布邊緣
             Vector2 xyDir = new Vector2(dirInEyeSpace.x, dirInEyeSpace.y);
             if (xyDir.sqrMagnitude < 0.0001f) xyDir = Vector2.down;
             projectedCanvasPos = xyDir.normalized * Mathf.Max(halfW, halfH) * 2f;
@@ -187,31 +328,27 @@ public class TaskWaypointGuide : MonoBehaviour
 
             projectedCanvasPos = dirFromCenter * factor;
 
-            if (directionArrow != null)
+            if (slot.arrow != null)
             {
                 float angle = Mathf.Atan2(dirFromCenter.y, dirFromCenter.x) * Mathf.Rad2Deg;
-                directionArrow.localRotation = Quaternion.Euler(0f, 0f, angle + 90f);
+                slot.arrow.localRotation = Quaternion.Euler(0f, 0f, angle + 90f);
             }
         }
         else
         {
-            if (directionArrow != null)
+            if (slot.arrow != null)
             {
-                directionArrow.localRotation = Quaternion.identity;
+                slot.arrow.localRotation = Quaternion.identity;
             }
         }
 
-        markerRect.anchoredPosition = projectedCanvasPos;
+        slot.rect.anchoredPosition = projectedCanvasPos;
 
-        // 微幅浮於底板前方，避免在 3D 空間中與其他 UI 元件發生深度重疊閃爍
-        Vector3 lp = markerRect.localPosition;
-        markerRect.localPosition = new Vector3(lp.x, lp.y, -2f);
+        Vector3 lp = slot.rect.localPosition;
+        slot.rect.localPosition = new Vector3(lp.x, lp.y, -2f);
     }
 
-    /// <summary>
-    /// 一般平面 / 觸屏模式：使用全螢幕 ScreenSpaceOverlay 投影
-    /// </summary>
-    private void ProjectOntoOverlayCanvas(Vector3 targetWorldPos)
+    private void ProjectOntoOverlayCanvas(MarkerSlot slot, Vector3 targetWorldPos)
     {
         Vector3 screenPos = mainCamera.WorldToScreenPoint(targetWorldPos);
         bool isBehindCamera = screenPos.z < 0f;
@@ -249,47 +386,24 @@ public class TaskWaypointGuide : MonoBehaviour
             clampedScreenPos.x = edgePos.x;
             clampedScreenPos.y = edgePos.y;
 
-            if (directionArrow != null)
+            if (slot.arrow != null)
             {
                 float angle = Mathf.Atan2(dirFromCenter.y, dirFromCenter.x) * Mathf.Rad2Deg;
-                directionArrow.localRotation = Quaternion.Euler(0f, 0f, angle + 90f);
+                slot.arrow.localRotation = Quaternion.Euler(0f, 0f, angle + 90f);
             }
         }
         else
         {
-            if (directionArrow != null)
+            if (slot.arrow != null)
             {
-                directionArrow.localRotation = Quaternion.identity;
+                slot.arrow.localRotation = Quaternion.identity;
             }
         }
 
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, clampedScreenPos, null, out Vector2 localPoint))
         {
-            markerRect.anchoredPosition = localPoint;
+            slot.rect.anchoredPosition = localPoint;
         }
-    }
-
-    private Transform ResolveCurrentTarget()
-    {
-        if (manualOverrideTarget != null)
-            return manualOverrideTarget;
-
-        if (TaskManager.Instance != null)
-        {
-            TaskStepData step = TaskManager.Instance.GetCurrentStepData();
-            if (step != null && step.showThroughWallGuide && step.waypointTarget != null)
-            {
-                return step.waypointTarget;
-            }
-        }
-
-        return null;
-    }
-
-    private void ApplySmoothAlpha()
-    {
-        if (markerCanvasGroup == null) return;
-        markerCanvasGroup.alpha = Mathf.MoveTowards(markerCanvasGroup.alpha, targetAlpha, fadeSpeed * Time.deltaTime);
     }
 
     // --- 外部隨時開關與動態指定接口 ---
@@ -313,5 +427,27 @@ public class TaskWaypointGuide : MonoBehaviour
     public void ClearManualTarget()
     {
         manualOverrideTarget = null;
+    }
+
+    /// <summary>
+    /// 同時註冊多個額外導引目標（例如 4 朵致幻蘑菇同時顯示導引圖示）
+    /// </summary>
+    public void SetAdditionalTargets(IEnumerable<Transform> targets)
+    {
+        additionalTargets.Clear();
+        if (targets == null) return;
+
+        foreach (Transform t in targets)
+        {
+            if (t != null && !additionalTargets.Contains(t))
+            {
+                additionalTargets.Add(t);
+            }
+        }
+    }
+
+    public void ClearAdditionalTargets()
+    {
+        additionalTargets.Clear();
     }
 }

@@ -27,7 +27,8 @@ MonoBehaviour:
   m_RendererFeatures:
   - {fileID: 7833122117494664109}
   - {fileID: 5325183827165602334}
-  m_RendererFeatureMap: ad6b866f10d7b46c1e62dc0d7adae649l
+  - {fileID: 3487523916996490534}
+  m_RendererFeatureMap: ad6b866f10d7b46c1e62dc0d7adae6492635415a862c6630l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -56,6 +57,23 @@ MonoBehaviour:
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 0
   m_TileOnlyMode: 0
+--- !u!114 &3487523916996490534
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cce420cb309f12f4c9d932dece95975a, type: 3}
+  m_Name: VisualAfterimageRenderFeature
+  m_EditorClassIdentifier: Assembly-CSharp::VisualAfterimageRenderFeature
+  m_Active: 1
+  settings:
+    shader: {fileID: 4800000, guid: 78581b1b563459b41a4e5afe27eb56fb, type: 3}
+    maxPersistence: 0.88
+    chromaticStrength: 1
 --- !u!114 &5325183827165602334
 MonoBehaviour:
   m_ObjectHideFlags: 1

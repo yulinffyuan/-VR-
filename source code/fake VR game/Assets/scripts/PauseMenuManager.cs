@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
@@ -18,24 +20,29 @@ public class PauseMenuManager : MonoBehaviour
     public Slider volumeSlider;
     public Slider gyroSensitivitySlider;
     public Slider joystickSensitivitySlider;
-    public Toggle vrToggle;     // 新增：VR 模式 (雙眼立體)
+    public Toggle vrToggle;     // VR 模式 (雙眼左右分屏)
     public Toggle touchToggle;  // 觸屏模式 (虛擬搖桿與觸控滑動)
-    public Toggle debugToggle;  // 開發者(電腦)模式 (開啟鍵盤輸入)
+    public Toggle debugToggle;  // 除錯快捷鍵開關 (控制濾鏡與隔牆導引測試熱鍵)
 
     [Header("即時套用目標參考（備用，若場景有 GameModeManager 會優先由總管統一處理）")]
-    public GameObject touchCanvas;             // 拖入 TouchUICanvas
-    public MagicWindowCamera cameraScript;     // 拖入 Main Camera
-    public PlayerMovement playerScript;        // 拖入 playerbase
+    public GameObject touchCanvas;
+    public MagicWindowCamera cameraScript;
+    public PlayerMovement playerScript;
 
     [Header("輸入綁定")]
-    public InputActionReference pauseAction;   // 綁定 Pause Action (Gamepad Start)
+    public InputActionReference pauseAction;
 
     [Header("場景切換編號")]
-    public int mainMenuSceneIndex = 0;         // 主選單場景 Build Index
-    public int defectSelectSceneIndex = 1;     // 障礙選擇場景 Build Index
+    public int mainMenuSceneIndex = 0;
+    public int defectSelectSceneIndex = 1;
+
+    [Header("搖桿選單導覽手感")]
+    public float rightStickSliderSpeed = 0.65f;
+    public Color gamepadSelectedColor = new Color(1f, 0.86f, 0.35f, 1f);
 
     private bool isPaused = false;
-    private bool isDebugMode = false;
+    private Coroutine focusCoroutine;
+    private float rightStickNavCooldown = 0f;
 
     void Start()
     {
@@ -43,15 +50,10 @@ public class PauseMenuManager : MonoBehaviour
         if (settingsPanel != null) settingsPanel.SetActive(false);
         Time.timeScale = 1f;
 
-        // 註冊 VR 模式與觸屏模式的勾選互斥（兩者只能擇一）
         if (vrToggle != null)
-        {
             vrToggle.onValueChanged.AddListener(OnVRToggleChanged);
-        }
         if (touchToggle != null)
-        {
             touchToggle.onValueChanged.AddListener(OnTouchToggleChanged);
-        }
 
         LoadSettings();
     }
@@ -59,32 +61,23 @@ public class PauseMenuManager : MonoBehaviour
     void OnDestroy()
     {
         if (vrToggle != null)
-        {
             vrToggle.onValueChanged.RemoveListener(OnVRToggleChanged);
-        }
         if (touchToggle != null)
-        {
             touchToggle.onValueChanged.RemoveListener(OnTouchToggleChanged);
-        }
     }
 
     private void OnVRToggleChanged(bool isOn)
     {
         if (isOn && touchToggle != null)
-        {
             touchToggle.SetIsOnWithoutNotify(false);
-        }
     }
 
     private void OnTouchToggleChanged(bool isOn)
     {
         if (isOn && vrToggle != null)
-        {
             vrToggle.SetIsOnWithoutNotify(false);
-        }
     }
 
-    // 使用具名函式綁定輸入事件，避免重新載入場景時發生 MissingReferenceException
     private void OnPausePerformed(InputAction.CallbackContext ctx)
     {
         TogglePause();
@@ -109,20 +102,121 @@ public class PauseMenuManager : MonoBehaviour
 
     void Update()
     {
-        // Debug 模式或編輯器測試時，允許按 ESC 鍵開關暫停選單
-        bool allowEsc = isDebugMode;
-#if UNITY_EDITOR
-        allowEsc = true;
-#endif
-        if (allowEsc && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        // 全域保留鍵盤 ESC 鍵開關暫停選單（不受除錯開關限制）
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
         {
             TogglePause();
         }
+
+        if (!isPaused) return;
+
+        GameObject activePanel = GetActivePanel();
+        if (activePanel == null) return;
+
+        // 1. 焦點自動尋回（支援 Time.timeScale == 0）
+        if (EventSystem.current != null)
+        {
+            GameObject current = EventSystem.current.currentSelectedGameObject;
+            bool isFocusValid = current != null
+                                && current.activeInHierarchy
+                                && current.transform.IsChildOf(activePanel.transform);
+
+            if (!isFocusValid && IsAnyGamepadNavPressed())
+            {
+                GameObject fallback = GetDefaultFocusForPanel(activePanel);
+                if (fallback != null)
+                {
+                    EventSystem.current.SetSelectedGameObject(fallback);
+                }
+            }
+        }
+
+        // 2. 右蘑菇頭支援上下切換與左右調整滑桿（使用 unscaledDeltaTime 確保暫停時仍可運作）
+        HandleRightStickMenuControl();
+    }
+
+    private void HandleRightStickMenuControl()
+    {
+        if (Gamepad.current == null || EventSystem.current == null) return;
+
+        GameObject currentObj = EventSystem.current.currentSelectedGameObject;
+        if (currentObj == null || !currentObj.activeInHierarchy) return;
+
+        Vector2 rightStick = Gamepad.current.rightStick.ReadValue();
+        if (rightStickNavCooldown > 0f)
+            rightStickNavCooldown -= Time.unscaledDeltaTime;
+
+        Slider activeSlider = currentObj.GetComponent<Slider>();
+        if (activeSlider != null && Mathf.Abs(rightStick.x) > 0.2f)
+        {
+            float span = activeSlider.maxValue - activeSlider.minValue;
+            float delta = rightStick.x * span * rightStickSliderSpeed * Time.unscaledDeltaTime;
+            if (activeSlider.wholeNumbers)
+            {
+                if (rightStickNavCooldown <= 0f)
+                {
+                    activeSlider.value += Mathf.Sign(rightStick.x);
+                    rightStickNavCooldown = 0.18f;
+                }
+            }
+            else
+            {
+                activeSlider.value = Mathf.Clamp(activeSlider.value + delta, activeSlider.minValue, activeSlider.maxValue);
+            }
+        }
+
+        if (Mathf.Abs(rightStick.y) > 0.55f && rightStickNavCooldown <= 0f)
+        {
+            Selectable sel = currentObj.GetComponent<Selectable>();
+            if (sel != null)
+            {
+                Selectable next = rightStick.y > 0f ? sel.FindSelectableOnUp() : sel.FindSelectableOnDown();
+                if (next != null && next.gameObject.activeInHierarchy)
+                {
+                    EventSystem.current.SetSelectedGameObject(next.gameObject);
+                    rightStickNavCooldown = 0.22f;
+                }
+            }
+        }
+    }
+
+    private bool IsAnyGamepadNavPressed()
+    {
+        if (Gamepad.current == null) return false;
+        if (Gamepad.current.leftStick.ReadValue().sqrMagnitude > 0.08f) return true;
+        if (Gamepad.current.rightStick.ReadValue().sqrMagnitude > 0.08f) return true;
+        if (Gamepad.current.dpad.ReadValue().sqrMagnitude > 0.08f) return true;
+        return false;
+    }
+
+    private GameObject GetActivePanel()
+    {
+        if (settingsPanel != null && settingsPanel.activeInHierarchy) return settingsPanel;
+        if (pauseMenuPanel != null && pauseMenuPanel.activeInHierarchy) return pauseMenuPanel;
+        return null;
+    }
+
+    private GameObject GetDefaultFocusForPanel(GameObject panel)
+    {
+        if (panel == settingsPanel)
+        {
+            if (firstSelectedSettings != null && firstSelectedSettings.activeInHierarchy)
+                return firstSelectedSettings;
+            if (volumeSlider != null && volumeSlider.gameObject.activeInHierarchy)
+                return volumeSlider.gameObject;
+        }
+        else if (panel == pauseMenuPanel)
+        {
+            if (firstSelectedPause != null && firstSelectedPause.activeInHierarchy)
+                return firstSelectedPause;
+        }
+
+        Selectable firstSelectable = panel.GetComponentInChildren<Selectable>(false);
+        return firstSelectable != null ? firstSelectable.gameObject : null;
     }
 
     public void TogglePause()
     {
-        // 若設定面板正開啟中，按暫停鍵先儲存並退回暫停選單
         if (settingsPanel != null && settingsPanel.activeSelf)
         {
             CloseSettings();
@@ -143,7 +237,7 @@ public class PauseMenuManager : MonoBehaviour
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(true);
         if (settingsPanel != null) settingsPanel.SetActive(false);
 
-        SelectUIElement(firstSelectedPause);
+        SchedulePanelFocus(pauseMenuPanel, firstSelectedPause);
     }
 
     public void ResumeGame()
@@ -160,7 +254,7 @@ public class PauseMenuManager : MonoBehaviour
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
         if (settingsPanel != null) settingsPanel.SetActive(true);
 
-        SelectUIElement(firstSelectedSettings);
+        SchedulePanelFocus(settingsPanel, firstSelectedSettings);
     }
 
     public void CloseSettings()
@@ -170,14 +264,82 @@ public class PauseMenuManager : MonoBehaviour
         if (settingsPanel != null) settingsPanel.SetActive(false);
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(true);
 
-        SelectUIElement(firstSelectedPause);
+        SchedulePanelFocus(pauseMenuPanel, firstSelectedPause);
     }
 
-    private void SelectUIElement(GameObject target)
+    private void SchedulePanelFocus(GameObject panel, GameObject preferredTarget)
     {
-        if (target == null || EventSystem.current == null) return;
-        EventSystem.current.SetSelectedGameObject(null);
-        EventSystem.current.SetSelectedGameObject(target);
+        if (focusCoroutine != null) StopCoroutine(focusCoroutine);
+        focusCoroutine = StartCoroutine(SetupNavigationAndFocusNextFrame(panel, preferredTarget));
+    }
+
+    private IEnumerator SetupNavigationAndFocusNextFrame(GameObject panel, GameObject preferredTarget)
+    {
+        yield return null;
+        if (panel == null || !panel.activeInHierarchy) yield break;
+
+        BuildVerticalExplicitNavigation(panel);
+
+        GameObject target = (preferredTarget != null && preferredTarget.activeInHierarchy)
+            ? preferredTarget
+            : GetDefaultFocusForPanel(panel);
+
+        if (target != null && EventSystem.current != null)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+            EventSystem.current.SetSelectedGameObject(target);
+        }
+    }
+
+    private void BuildVerticalExplicitNavigation(GameObject panel)
+    {
+        Selectable[] rawSelectables = panel.GetComponentsInChildren<Selectable>(false);
+        List<Selectable> ordered = new List<Selectable>();
+
+        for (int i = 0; i < rawSelectables.Length; i++)
+        {
+            Selectable sel = rawSelectables[i];
+            if (sel != null && sel.interactable && sel.gameObject.activeInHierarchy)
+            {
+                ordered.Add(sel);
+            }
+        }
+
+        if (ordered.Count == 0) return;
+
+        ordered.Sort((a, b) =>
+        {
+            Vector3 posA = panel.transform.InverseTransformPoint(a.transform.position);
+            Vector3 posB = panel.transform.InverseTransformPoint(b.transform.position);
+            if (Mathf.Abs(posA.y - posB.y) > 15f)
+                return posB.y.CompareTo(posA.y);
+            return posA.x.CompareTo(posB.x);
+        });
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            Selectable current = ordered[i];
+            int prevIdx = (i - 1 + ordered.Count) % ordered.Count;
+            int nextIdx = (i + 1) % ordered.Count;
+
+            Navigation nav = current.navigation;
+            nav.mode = Navigation.Mode.Explicit;
+            nav.selectOnUp = ordered[prevIdx];
+            nav.selectOnDown = ordered[nextIdx];
+            nav.selectOnLeft = null;
+            nav.selectOnRight = null;
+            current.navigation = nav;
+
+            if (current.transition == Selectable.Transition.ColorTint)
+            {
+                ColorBlock cb = current.colors;
+                if (cb.selectedColor.r > 0.9f && cb.selectedColor.g > 0.9f && cb.selectedColor.b > 0.9f)
+                {
+                    cb.selectedColor = gamepadSelectedColor;
+                    current.colors = cb;
+                }
+            }
+        }
     }
 
     // --- 設定值儲存與即時套用 ---
@@ -190,13 +352,9 @@ public class PauseMenuManager : MonoBehaviour
             AudioListener.volume = volumeSlider.value;
         }
         if (gyroSensitivitySlider != null)
-        {
             PlayerPrefs.SetFloat("GyroSensitivity", gyroSensitivitySlider.value);
-        }
         if (joystickSensitivitySlider != null)
-        {
             PlayerPrefs.SetFloat("JoystickSensitivity", joystickSensitivitySlider.value);
-        }
 
         bool isVR = vrToggle != null && vrToggle.isOn;
         bool isTouch = !isVR && (touchToggle != null && touchToggle.isOn);
@@ -207,26 +365,19 @@ public class PauseMenuManager : MonoBehaviour
         PlayerPrefs.SetInt("DebugMode", isDebug ? 1 : 0);
         PlayerPrefs.Save();
 
-        isDebugMode = isDebug;
-
         ApplySettingsToGame(isVR, isTouch);
-        Debug.Log($"[PauseMenuManager] 遊戲內設定已儲存並套用 -> VR:{isVR}, 觸屏:{isTouch}, 開發者模式:{isDebug}");
     }
 
     private void ApplySettingsToGame(bool isVR, bool isTouch)
     {
-        // 優先交由 GameModeManager 統一處理 XR 分屏、Canvas 模式切換與腳本刷新
         if (GameModeManager.Instance != null)
         {
             GameModeManager.Instance.ApplyCurrentModes();
             return;
         }
 
-        // 備用邏輯（若場景尚未掛載 GameModeManager）
         if (touchCanvas != null)
-        {
             touchCanvas.SetActive(!isVR && isTouch);
-        }
         if (cameraScript != null) cameraScript.RefreshSettings();
         if (playerScript != null) playerScript.RefreshSettings();
     }
@@ -239,19 +390,16 @@ public class PauseMenuManager : MonoBehaviour
 
         if (gyroSensitivitySlider != null)
             gyroSensitivitySlider.value = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
-
         if (joystickSensitivitySlider != null)
             joystickSensitivitySlider.value = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
 
         bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 1) == 1);
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
         bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
         if (vrToggle != null) vrToggle.SetIsOnWithoutNotify(isVR);
         if (touchToggle != null) touchToggle.SetIsOnWithoutNotify(isTouch);
         if (debugToggle != null) debugToggle.SetIsOnWithoutNotify(isDebug);
-
-        isDebugMode = isDebug;
     }
 
     // --- 場景切換邏輯 ---

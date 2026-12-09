@@ -1,39 +1,49 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
-using UnityEngine.Rendering.RenderGraphModule; 
+using UnityEngine.Rendering.RenderGraphModule;
 
 public class ReversePhiRenderFeature : ScriptableRendererFeature
 {
     public static bool isGlobalActive = false;
+    public static float CurrentFlipFrequency { get; private set; } = 10f;
 
     class ReversePhiPass : ScriptableRenderPass
     {
         public Material material;
         public float blend;
-        public Vector2 offset;
-        
-        private RTHandle historyHandle;
+        public float flipFrequency;
+        public float sampleRadius;
+
+        private RTHandle heldFrameHandle;
+        private int lastTickIndex = -1;
+        private bool hasValidHeldFrame = false;
 
         public ReversePhiPass()
         {
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
         }
 
-        public void Dispose()
+        public void ResetHoldState()
         {
-            historyHandle?.Release();
-            historyHandle = null;
+            lastTickIndex = -1;
+            hasValidHeldFrame = false;
         }
 
-        class PassData
+        public void Dispose()
         {
-            public TextureHandle source;
-            public TextureHandle history;
-            public RTHandle rawHistoryHandle; // 【關鍵修改】：直接保存 RTHandle 指標
+            heldFrameHandle?.Release();
+            heldFrameHandle = null;
+            hasValidHeldFrame = false;
+        }
+
+        class ReversePhiPassData
+        {
+            public RTHandle rawHeldHandle;
             public Material material;
             public float blend;
-            public Vector2 offset;
+            public float polaritySign;
+            public float sampleRadius;
         }
 
         class CopyPassData
@@ -43,50 +53,83 @@ public class ReversePhiRenderFeature : ScriptableRendererFeature
 
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
-            if (material == null || !isGlobalActive) return;
+            if (material == null || !isGlobalActive)
+            {
+                ResetHoldState();
+                return;
+            }
+
+            UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
+            if (cameraData.cameraType != CameraType.Game) return;
 
             UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
-            UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
-
             TextureHandle activeColor = resourceData.activeColorTexture;
             var desc = cameraData.cameraTargetDescriptor;
 
-            if (historyHandle == null || historyHandle.rt.width != desc.width || historyHandle.rt.height != desc.height)
+            if (heldFrameHandle == null || heldFrameHandle.rt == null ||
+                heldFrameHandle.rt.width != desc.width || heldFrameHandle.rt.height != desc.height)
             {
-                historyHandle?.Release();
-                historyHandle = RTHandles.Alloc(desc.width, desc.height, colorFormat: desc.graphicsFormat, name: "ReversePhiHistory");
+                heldFrameHandle?.Release();
+                heldFrameHandle = RTHandles.Alloc(
+                    desc.width,
+                    desc.height,
+                    colorFormat: desc.graphicsFormat,
+                    name: "ReversePhiHeldFrame"
+                );
+                hasValidHeldFrame = false;
             }
 
-            TextureHandle historyTexture = renderGraph.ImportTexture(historyHandle);
+            TextureHandle heldTexture = renderGraph.ImportTexture(heldFrameHandle);
+
+            // 以固定時間頻率（預設 10 Hz）進行時間採樣保持，消除翻轉間隔期間的連續右移殘留
+            int currentTick = Mathf.FloorToInt(Time.time * Mathf.Max(1f, flipFrequency));
+            bool shouldCaptureNewFrame = !hasValidHeldFrame || (currentTick != lastTickIndex) || (Time.timeScale == 0f);
+
+            if (shouldCaptureNewFrame)
+            {
+                lastTickIndex = currentTick;
+                hasValidHeldFrame = true;
+
+                using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>("ReversePhi_CaptureHeldFrame", out var passData))
+                {
+                    passData.source = activeColor;
+                    builder.UseTexture(passData.source, AccessFlags.Read);
+                    builder.SetRenderAttachment(heldTexture, 0);
+
+                    builder.SetRenderFunc((CopyPassData data, RasterGraphContext context) =>
+                    {
+                        Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), 0, false);
+                    });
+                }
+            }
 
             TextureDesc tempDesc = new TextureDesc(desc.width, desc.height);
             tempDesc.colorFormat = desc.graphicsFormat;
             tempDesc.name = "ReversePhiTemp";
-            
             TextureHandle tempTexture = renderGraph.CreateTexture(tempDesc);
 
-            using (var builder = renderGraph.AddRasterRenderPass<PassData>("ReversePhi_Render", out var passData))
+            // 暫停選單開啟時維持正極性方便閱讀，遊玩中每一步交替翻轉 +1 / -1
+            float polaritySign = (Time.timeScale > 0f && ((currentTick & 1) == 1)) ? -1f : 1f;
+
+            using (var builder = renderGraph.AddRasterRenderPass<ReversePhiPassData>("ReversePhi_LocalContrast", out var passData))
             {
-                passData.source = activeColor;
-                passData.history = historyTexture;
-                passData.rawHistoryHandle = historyHandle; // 傳遞真實的記憶體指標
+                passData.rawHeldHandle = heldFrameHandle;
                 passData.material = material;
                 passData.blend = blend;
-                passData.offset = offset;
+                passData.polaritySign = polaritySign;
+                passData.sampleRadius = sampleRadius;
 
-                builder.UseTexture(passData.source, AccessFlags.Read);
-                builder.UseTexture(passData.history, AccessFlags.Read);
+                builder.UseTexture(heldTexture, AccessFlags.Read);
                 builder.SetRenderAttachment(tempTexture, 0);
 
-                builder.SetRenderFunc((PassData data, RasterGraphContext context) =>
+                builder.SetRenderFunc((ReversePhiPassData data, RasterGraphContext context) =>
                 {
                     data.material.SetFloat("_Blend", data.blend);
-                    data.material.SetVector("_OffsetVector", data.offset);
-                    
-                    // 【終極修復】：將紋理直接賦予這個 Material 實體，完全避開 Global State 限制！
-                    data.material.SetTexture("_HistoryTex", data.rawHistoryHandle);
-                    
-                    Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), data.material, 0);
+                    data.material.SetFloat("_PolaritySign", data.polaritySign);
+                    data.material.SetFloat("_SampleRadius", data.sampleRadius);
+                    data.material.SetTexture("_HeldTex", data.rawHeldHandle);
+
+                    Blitter.BlitTexture(context.cmd, data.rawHeldHandle, new Vector4(1, 1, 0, 0), data.material, 0);
                 });
             }
 
@@ -101,18 +144,6 @@ public class ReversePhiRenderFeature : ScriptableRendererFeature
                     Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), 0, false);
                 });
             }
-
-            using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>("ReversePhi_SaveHistory", out var passData))
-            {
-                passData.source = tempTexture;
-                builder.UseTexture(passData.source, AccessFlags.Read);
-                builder.SetRenderAttachment(historyTexture, 0);
-
-                builder.SetRenderFunc((CopyPassData data, RasterGraphContext context) =>
-                {
-                    Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), 0, false);
-                });
-            }
         }
     }
 
@@ -120,8 +151,12 @@ public class ReversePhiRenderFeature : ScriptableRendererFeature
     public class Settings
     {
         public Shader shader;
-        [Range(0f, 1f)] public float blend = 0.5f;
-        public Vector2 offset = new Vector2(0.015f, 0f);
+        [Tooltip("局部對比極性反轉強度（預設 1.0，完整呈現 Reverse-Phi 逆向運動）")]
+        [Range(0f, 1f)] public float blend = 1.0f;
+        [Tooltip("每秒時間採樣與極性翻轉次數（預設 10.0 Hz，搭配展示牆 2.5 週期/秒剛好達成每步 1/4 週期逆向錯覺）")]
+        [Range(4f, 16f)] public float flipFrequency = 10.0f;
+        [Tooltip("局部平均亮度採樣半徑（螢幕比例，預設 0.065 覆蓋完整黑白條紋週期）")]
+        [Range(0.02f, 0.12f)] public float sampleRadius = 0.065f;
     }
 
     public Settings settings = new Settings();
@@ -136,13 +171,19 @@ public class ReversePhiRenderFeature : ScriptableRendererFeature
         {
             material = this.material,
             blend = settings.blend,
-            offset = settings.offset
+            flipFrequency = settings.flipFrequency,
+            sampleRadius = settings.sampleRadius
         };
     }
 
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
     {
+        CurrentFlipFrequency = settings.flipFrequency;
         if (material == null || !isGlobalActive) return;
+
+        pass.blend = settings.blend;
+        pass.flipFrequency = settings.flipFrequency;
+        pass.sampleRadius = settings.sampleRadius;
         renderer.EnqueuePass(pass);
     }
 

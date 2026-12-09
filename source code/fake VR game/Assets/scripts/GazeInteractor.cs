@@ -8,7 +8,7 @@ public class GazeInteractor : MonoBehaviour
     [Header("射線偵測設定")]
     [Tooltip("最大可互動距離（公尺）")]
     public float interactDistance = 3.5f;
-    [Tooltip("球形射線半徑，增加偽 VR 瞄準細小物品或移動球體的容錯率")]
+    [Tooltip("球形射線半徑，增加瞄準細小物品或移動球體的容錯率")]
     public float gazeRadius = 0.1f;
     [Tooltip("請勾選 Interactable 圖層")]
     public LayerMask interactableLayer;
@@ -27,28 +27,48 @@ public class GazeInteractor : MonoBehaviour
     [Tooltip("準心旁的互動提示面板（需掛有 CanvasGroup）")]
     public CanvasGroup promptCanvasGroup;
     public TextMeshProUGUI promptActionText;
-    [Tooltip("顯示按鍵指引的文字（例如手把顯示 A，鍵盤 Debug 顯示 E，觸屏顯示 觸）")]
+    [Tooltip("顯示按鍵指引的文字（請拖入 InteractionPrompt/Image/Text (TMP)）")]
     public TextMeshProUGUI keyIconText;
+
+    [Header("各平台按鍵提示字元設定")]
+    [Tooltip("電腦模式（VR 與觸屏皆關閉）時顯示的按鍵提示")]
+    public string pcKeyPrompt = "E";
+    [Tooltip("VR 模式或觸屏模式開啟時顯示的按鍵提示")]
+    public string vrOrTouchKeyPrompt = "A";
 
     [Header("動畫速度")]
     public float uiFadeSpeed = 12f;
 
     private InteractableObject currentTarget;
-    private bool isDebugMode;
+    private bool isVRMode;
     private bool isTouchEnabled;
+    private string lastDisplayedKey = string.Empty;
 
     void Start()
     {
-        isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
-        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
+        RefreshModeFlags();
 
         if (promptCanvasGroup != null)
         {
+            // 保底自動尋找：若尚未手動拖入 Key Icon Text，自動抓取 InteractionPrompt 底下非 ActionPrompt 的 TMP 文字
+            if (keyIconText == null)
+            {
+                TextMeshProUGUI[] childTexts = promptCanvasGroup.GetComponentsInChildren<TextMeshProUGUI>(true);
+                for (int i = 0; i < childTexts.Length; i++)
+                {
+                    if (childTexts[i] != null && childTexts[i] != promptActionText)
+                    {
+                        keyIconText = childTexts[i];
+                        break;
+                    }
+                }
+            }
+
             promptCanvasGroup.alpha = 0f;
             promptCanvasGroup.blocksRaycasts = false;
             promptCanvasGroup.interactable = false;
 
-            // 確保觸屏模式下點擊 InteractionPrompt 互動鈕一定能觸發互動
+            // 確保觸屏或滑鼠點擊 InteractionPrompt 互動鈕都能觸發互動
             Button promptBtn = promptCanvasGroup.GetComponent<Button>();
             if (promptBtn == null)
             {
@@ -72,6 +92,12 @@ public class GazeInteractor : MonoBehaviour
             interactAction.action.Disable();
     }
 
+    private void RefreshModeFlags()
+    {
+        isVRMode = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        isTouchEnabled = !isVRMode && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+    }
+
     void Update()
     {
         bool isDialogueOpen = DialogueManager.IsDialogueOpen;
@@ -83,8 +109,7 @@ public class GazeInteractor : MonoBehaviour
             return;
         }
 
-        isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
-        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
+        RefreshModeFlags();
 
         ScanGazeTarget();
         UpdatePromptVisuals(currentTarget != null, false);
@@ -112,21 +137,14 @@ public class GazeInteractor : MonoBehaviour
     {
         if (crosshairImage != null)
         {
-            Color targetColor;
-            if (hideCrosshair)
-            {
-                targetColor = new Color(normalCrosshairColor.r, normalCrosshairColor.g, normalCrosshairColor.b, 0f);
-            }
-            else
-            {
-                targetColor = hasTarget ? activeCrosshairColor : normalCrosshairColor;
-            }
+            Color targetColor = hideCrosshair
+                ? new Color(normalCrosshairColor.r, normalCrosshairColor.g, normalCrosshairColor.b, 0f)
+                : (hasTarget ? activeCrosshairColor : normalCrosshairColor);
 
             crosshairImage.color = Color.Lerp(crosshairImage.color, targetColor, uiFadeSpeed * Time.unscaledDeltaTime);
 
             float targetScale = hasTarget ? activeCrosshairScale : normalCrosshairScale;
-            Vector3 scaleVec = Vector3.one * targetScale;
-            crosshairImage.rectTransform.localScale = Vector3.Lerp(crosshairImage.rectTransform.localScale, scaleVec, uiFadeSpeed * Time.unscaledDeltaTime);
+            crosshairImage.rectTransform.localScale = Vector3.Lerp(crosshairImage.rectTransform.localScale, Vector3.one * targetScale, uiFadeSpeed * Time.unscaledDeltaTime);
         }
 
         if (promptCanvasGroup != null)
@@ -134,7 +152,6 @@ public class GazeInteractor : MonoBehaviour
             float targetAlpha = hasTarget ? 1f : 0f;
             promptCanvasGroup.alpha = Mathf.MoveTowards(promptCanvasGroup.alpha, targetAlpha, uiFadeSpeed * Time.unscaledDeltaTime);
 
-            // 僅在「觸屏模式開啟」且「準心正對準可互動物體」時才開啟射線阻擋，避免隱藏時誤擋畫面滑動
             bool canTapPrompt = isTouchEnabled && hasTarget;
             promptCanvasGroup.blocksRaycasts = canTapPrompt;
             promptCanvasGroup.interactable = canTapPrompt;
@@ -146,15 +163,14 @@ public class GazeInteractor : MonoBehaviour
 
                 if (keyIconText != null)
                 {
-                    bool hasGamepad = Gamepad.current != null;
-                    if (hasGamepad)
-                        keyIconText.text = "A";
-                    else if (isTouchEnabled)
-                        keyIconText.text = "按";
-                    else if (isDebugMode)
-                        keyIconText.text = "E";
-                    else
-                        keyIconText.text = "A";
+                    string targetKey = (isVRMode || isTouchEnabled) ? vrOrTouchKeyPrompt : pcKeyPrompt;
+                    if (lastDisplayedKey != targetKey)
+                    {
+                        lastDisplayedKey = targetKey;
+                        keyIconText.text = targetKey;
+                        keyIconText.UpdateMeshPadding();
+                        keyIconText.ForceMeshUpdate(true, true);
+                    }
                 }
             }
         }
@@ -174,7 +190,7 @@ public class GazeInteractor : MonoBehaviour
         {
             triggered = true;
         }
-        else if (isDebugMode && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+        else if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
         {
             triggered = true;
         }

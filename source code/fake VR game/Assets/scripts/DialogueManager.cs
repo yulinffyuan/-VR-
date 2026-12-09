@@ -8,9 +8,9 @@ using TMPro;
 
 public enum DialogueFacePlayerMode
 {
-    FollowNPCSetting = 0, // 依照該 NPC 身上 NPCBehaviorController 的設定（預設，完全不衝突）
-    FacePlayer = 1,       // 此對話／此句台詞強制轉身面向玩家
-    DoNotFacePlayer = 2   // 此對話／此句台詞不面向玩家（維持原朝向或轉回原朝向）
+    FollowNPCSetting = 0,
+    FacePlayer = 1,
+    DoNotFacePlayer = 2
 }
 
 [System.Serializable]
@@ -51,14 +51,13 @@ public class DialogueManager : MonoBehaviour
     public GameObject touchUICanvas;
 
     [Header("NPC 面向玩家預設規則（不與 NPCBehaviorController 衝突）")]
-    [Tooltip("當單句台詞與 DialogueTrigger 皆設為 FollowNPCSetting 時的預設行為（建議維持 FollowNPCSetting）")]
     public DialogueFacePlayerMode defaultFacePlayerMode = DialogueFacePlayerMode.FollowNPCSetting;
 
     [Header("打字機與動畫設定")]
     public float typingInterval = 0.035f;
     public float panelFadeSpeed = 14f;
 
-    [Header("輸入綁定（選填，未綁定亦會自動偵測手把 A 鍵與點擊）")]
+    [Header("輸入綁定（選填，未綁定亦會自動偵測手把 A 鍵與鍵盤 E / Space 鍵）")]
     public InputActionReference advanceDialogueAction;
 
     private readonly Queue<DialogueLine> lineQueue = new Queue<DialogueLine>();
@@ -129,13 +128,13 @@ public class DialogueManager : MonoBehaviour
 
     void OnEnable()
     {
-        if (advanceDialogueAction != null)
+        if (advanceDialogueAction != null && advanceDialogueAction.action != null)
             advanceDialogueAction.action.Enable();
     }
 
     void OnDisable()
     {
-        if (advanceDialogueAction != null)
+        if (advanceDialogueAction != null && advanceDialogueAction.action != null)
             advanceDialogueAction.action.Disable();
     }
 
@@ -162,8 +161,9 @@ public class DialogueManager : MonoBehaviour
     {
         if (continueHintText == null) return;
 
-        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
-        string keyLabel = (Gamepad.current != null) ? "A" : (isDebug ? "E / 點擊" : "A / 點擊");
+        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        string keyLabel = (isVR || isTouch) ? "A" : "E";
 
         if (isTyping)
         {
@@ -181,9 +181,8 @@ public class DialogueManager : MonoBehaviour
     private void HandleAdvanceInput()
     {
         bool pressed = false;
-        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
-        if (advanceDialogueAction != null && advanceDialogueAction.action.WasPressedThisFrame())
+        if (advanceDialogueAction != null && advanceDialogueAction.action != null && advanceDialogueAction.action.WasPressedThisFrame())
         {
             pressed = true;
         }
@@ -191,19 +190,12 @@ public class DialogueManager : MonoBehaviour
         {
             pressed = true;
         }
-#if UNITY_EDITOR
+        // 全域保留鍵盤 E 與 Space 鍵推進對話（不受 DebugMode 限制）
         else if (Keyboard.current != null &&
                  (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
         {
             pressed = true;
         }
-#else
-        else if (isDebug && Keyboard.current != null &&
-                 (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
-        {
-            pressed = true;
-        }
-#endif
 
         if (pressed)
         {
@@ -211,9 +203,6 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 開始播放一組對話序列（完全相容既有呼叫方式，並可選填傳入說話 NPC 與整段對話面向模式）
-    /// </summary>
     public void StartDialogue(
         List<DialogueLine> lines,
         Action onComplete = null,
@@ -281,7 +270,8 @@ public class DialogueManager : MonoBehaviour
             if (dialogueBodyText != null)
             {
                 dialogueBodyText.text = currentFullText;
-                dialogueBodyText.ForceMeshUpdate();
+                dialogueBodyText.UpdateMeshPadding();
+                dialogueBodyText.ForceMeshUpdate(true, true);
                 dialogueBodyText.maxVisibleCharacters = dialogueBodyText.textInfo.characterCount;
             }
             isTyping = false;
@@ -306,7 +296,6 @@ public class DialogueManager : MonoBehaviour
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
         if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
 
-        // 解析此句台詞的最終面向規則：單句設定 > 整段對話設定 > NPC 自身設定
         DialogueFacePlayerMode resolvedFaceMode = (line.facePlayerMode != DialogueFacePlayerMode.FollowNPCSetting)
             ? line.facePlayerMode
             : activeDialogueFaceMode;
@@ -327,11 +316,18 @@ public class DialogueManager : MonoBehaviour
         isTyping = true;
         if (continueHintText != null) continueHintText.alpha = 1f;
 
+        if (speakerNameText != null && speakerNameText.gameObject.activeInHierarchy)
+        {
+            speakerNameText.UpdateMeshPadding();
+            speakerNameText.ForceMeshUpdate(true, true);
+        }
+
         if (dialogueBodyText != null)
         {
             dialogueBodyText.text = fullText;
             dialogueBodyText.maxVisibleCharacters = 0;
-            dialogueBodyText.ForceMeshUpdate();
+            dialogueBodyText.UpdateMeshPadding();
+            dialogueBodyText.ForceMeshUpdate(true, true);
 
             int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
             for (int i = 1; i <= totalVisibleChars; i++)
@@ -363,7 +359,8 @@ public class DialogueManager : MonoBehaviour
         }
         activeDialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting;
 
-        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
+        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        bool isTouchEnabled = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
         SetTouchUIVisible(isTouchEnabled);
 
         onLineStartedCallback = null;
