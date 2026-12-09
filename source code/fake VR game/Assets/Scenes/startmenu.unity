@@ -1035,7 +1035,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\u958B\u767C\u8005\u6A21\u5F0F(\u958B\u555F\u9375\u76E4\u8F38\u5165)"
+  m_text: "\u958B\u767C\u8005\u6A21\u5F0F(\u958B\u555F\u8996\u77E5\u89BA\u6A21\u5F0F\u5FEB\u6377\u9375)\n"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: bfe670e875231734598b8ffdcd4d7d20, type: 2}
   m_sharedMaterial: {fileID: 6105520199779406489, guid: bfe670e875231734598b8ffdcd4d7d20, type: 2}
@@ -1101,7 +1101,7 @@ MonoBehaviour:
   m_VertexBufferAutoSizeReduction: 0
   m_useMaxVisibleDescender: 1
   m_pageToDisplay: 1
-  m_margin: {x: 20.013527, y: 14.086671, z: -39.763603, w: 0}
+  m_margin: {x: 20.013527, y: 14.086671, z: -102.1602, w: 0}
   m_isUsingLegacyAnimationComponent: 0
   m_isVolumetricText: 0
   m_hasFontAssetChanged: 0
@@ -2525,6 +2525,8 @@ MonoBehaviour:
   touchToggle: {fileID: 2114441616}
   debugToggle: {fileID: 950146387}
   nextSceneIndex: 2
+  rightStickSliderSpeed: 0.65
+  gamepadSelectedColor: {r: 1, g: 0.86, b: 0.35, a: 1}
 --- !u!1 &950146385
 GameObject:
   m_ObjectHideFlags: 0
