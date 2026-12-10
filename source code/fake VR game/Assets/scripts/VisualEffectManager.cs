@@ -47,6 +47,21 @@ public class VisualEffectManager : MonoBehaviour
     public float shroomBreatheSpeed = 2.0f;
     public float shroomFovAmplitude = 3f;
 
+    [Header("被害妄想症階段性視覺參數（寧靜狀態消散暗角，但保留低飽和度）")]
+    [Tooltip("全階段皆維持的低飽和度數值（寧靜狀態也不會恢復彩色）")]
+    [Range(-100f, 0f)]
+    public float paranoidBaseSaturation = -65f;
+    [Tooltip("一般／加重階段的四周暗角強度")]
+    [Range(0f, 1f)]
+    public float paranoidNormalVignette = 0.55f;
+    [Tooltip("嚴重階段（事件回歸）的四周暗角強度")]
+    [Range(0f, 1f)]
+    public float paranoidSevereVignette = 0.72f;
+    [Tooltip("一般／加重階段的曝光壓暗程度")]
+    public float paranoidNormalExposure = -0.35f;
+    [Tooltip("嚴重階段的曝光壓暗程度")]
+    public float paranoidSevereExposure = -0.65f;
+
     private bool isColorBlindActive = false;
     private bool isMyopiaActive = false;
     private bool isMigraineActive = false;
@@ -62,6 +77,12 @@ public class VisualEffectManager : MonoBehaviour
     private float macularWeight = 0f;
     private ColorAdjustments shroomsColor;
 
+    // 被害妄想症 Volume 子元件快取（用於獨立控制暗角消散與保留低飽和度）
+    private Vignette paranoidVignetteComp;
+    private ColorAdjustments paranoidColorComp;
+    private float currentParanoidVignette = 0f;
+    private float currentParanoidExposure = 0f;
+
     void Start()
     {
         if (colorBlindVolume != null) colorBlindVolume.weight = 0f;
@@ -70,7 +91,16 @@ public class VisualEffectManager : MonoBehaviour
         if (ketamineVolume != null) ketamineVolume.weight = 0f;
         if (hyperopiaVolume != null) hyperopiaVolume.weight = 0f;
         if (macularVolume != null) macularVolume.weight = 0f;
-        if (paranoidVolume != null) paranoidVolume.weight = 0f;
+
+        if (paranoidVolume != null)
+        {
+            paranoidVolume.weight = 0f;
+            if (paranoidVolume.profile != null)
+            {
+                paranoidVolume.profile.TryGet(out paranoidVignetteComp);
+                paranoidVolume.profile.TryGet(out paranoidColorComp);
+            }
+        }
 
         if (shroomsVolume != null)
         {
@@ -143,6 +173,9 @@ public class VisualEffectManager : MonoBehaviour
             else
                 PerceptualAudioManager.Instance.SetDefectId(0);
         }
+
+        // 模式 9：被害妄想症階段性視覺調整（寧靜狀態暗角消散、保留低飽和度；嚴重階段壓迫回歸）
+        UpdateParanoidVisualStages();
 
         // 模式 7：運動盲（Akinetopsia）平滑過渡
         float targetAkinetopsia = isAkinetopsiaActive ? 1.0f : 0.0f;
@@ -220,6 +253,57 @@ public class VisualEffectManager : MonoBehaviour
         }
     }
 
+    private void UpdateParanoidVisualStages()
+    {
+        if (paranoidVolume == null || !isParanoidActive) return;
+
+        PerceptualAudioManager.ParanoidWhisperStage stage = (PerceptualAudioManager.Instance != null)
+            ? PerceptualAudioManager.Instance.CurrentWhisperStage
+            : PerceptualAudioManager.ParanoidWhisperStage.Escalating;
+
+        float targetVignette;
+        float targetExposure;
+
+        switch (stage)
+        {
+            case PerceptualAudioManager.ParanoidWhisperStage.Muted:
+                // 寧靜狀態：四周暗角與曝光壓抑完全消散，但保留低飽和度
+                targetVignette = 0f;
+                targetExposure = 0f;
+                break;
+
+            case PerceptualAudioManager.ParanoidWhisperStage.Severe:
+                // 嚴重狀態（事件腳本回歸）：暗角強烈收緊並帶微幅心跳脈動
+                float pulse = Mathf.Sin(Time.time * 3.2f) * 0.035f;
+                targetVignette = Mathf.Clamp01(paranoidSevereVignette + pulse);
+                targetExposure = paranoidSevereExposure;
+                break;
+
+            case PerceptualAudioManager.ParanoidWhisperStage.Mild:
+            case PerceptualAudioManager.ParanoidWhisperStage.Escalating:
+            default:
+                targetVignette = paranoidNormalVignette;
+                targetExposure = paranoidNormalExposure;
+                break;
+        }
+
+        float step = transitionSpeed * 0.65f * Time.deltaTime;
+        currentParanoidVignette = Mathf.MoveTowards(currentParanoidVignette, targetVignette, step);
+        currentParanoidExposure = Mathf.MoveTowards(currentParanoidExposure, targetExposure, step);
+
+        if (paranoidVignetteComp != null)
+        {
+            paranoidVignetteComp.intensity.Override(currentParanoidVignette);
+        }
+
+        if (paranoidColorComp != null)
+        {
+            // 低飽和度在整個被害妄想模式期間（含寧靜階段）始終維持不變
+            paranoidColorComp.saturation.Override(paranoidBaseSaturation);
+            paranoidColorComp.postExposure.Override(currentParanoidExposure);
+        }
+    }
+
     private void UpdateVolumeWeight(Volume vol, bool isActive)
     {
         if (vol != null)
@@ -259,6 +343,8 @@ public class VisualEffectManager : MonoBehaviour
         ketamineWeight = 0f;
         akinetopsiaWeight = 0f;
         macularWeight = 0f;
+        currentParanoidVignette = 0f;
+        currentParanoidExposure = 0f;
         AkinetopsiaRenderFeature.isGlobalActive = false;
         AkinetopsiaRenderFeature.effectIntensity = 0f;
         VisualAfterimageRenderFeature.isGlobalActive = false;

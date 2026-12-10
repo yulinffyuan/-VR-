@@ -9,7 +9,7 @@ using UnityEditor;
 [System.Serializable]
 public class DefectTriggerOverride
 {
-    [Tooltip("對應的視知覺障礙編號（0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:K他命, 5:遠視, 6:蘑菇, 7:ReversePhi, 8:黃斑部）")]
+    [Tooltip("對應的視知覺障礙編號（0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:K他命, 5:遠視, 6:蘑菇, 7:運動盲, 8:黃斑部, 9:被害妄想）")]
     public int defectId = 0;
 
     [Tooltip("取消勾選則此障礙模式下完全忽略這個觸發點（不觸發、也不跳未準備提示）")]
@@ -22,7 +22,7 @@ public class DefectTriggerOverride
     public bool autoBindWaypoint = true;
     [Tooltip("是否啟用隔牆導引標記追蹤此位置")]
     public bool showThroughWallGuide = true;
-    [Tooltip("勾選後，在正確步驟完成觸發一次後即失效")]
+    [Tooltip("勾選後，在正確步驟完成觸發一次後，此步驟不再重複觸發（不影響後續其他步驟再次觸發）")]
     public bool triggerOnce = true;
 
     [Header("此模式下的「未到達步驟（提早踩點）」提示")]
@@ -43,6 +43,41 @@ public class DefectTriggerOverride
     public UnityEvent onPlayerEnter;
 }
 
+[System.Serializable]
+public class AdditionalTriggerStageRule
+{
+    [Tooltip("階段備註（方便辨識，例如：回到教室_結算對話）")]
+    public string stageNote = "回到此處_後續階段";
+
+    [Tooltip("適用的視知覺障礙編號（設為 -1 代表所有模式皆適用；或填指定模式編號 0~9）")]
+    public int defectId = -1;
+
+    [Tooltip("取消勾選則停用此階段規則")]
+    public bool enabledInThisMode = true;
+
+    [Header("此後續階段的任務步驟與導引設定")]
+    [Tooltip("對應 TaskManager 的第幾個步驟（例如：第 5 步請填 4）")]
+    public int targetStepIndex = 3;
+    [Tooltip("是否自動將此觸發點註冊為該步驟的導引目標")]
+    public bool autoBindWaypoint = true;
+    [Tooltip("是否啟用隔牆導引標記追蹤此位置")]
+    public bool showThroughWallGuide = true;
+    [Tooltip("此步驟完成觸發一次後不再重複觸發")]
+    public bool triggerOnce = true;
+
+    [Header("未到達此後續步驟前的提示（選填）")]
+    [Tooltip("若開啟，當玩家已完成前一步驟、但還沒到達此 Target Step Index 就提前踩點時會跳出提醒")]
+    public bool showNotReadyMessage = false;
+    public List<DialogueLine> notReadyDialogueLines = new List<DialogueLine>();
+
+    [Header("到達此後續步驟時的正式對話與事件")]
+    public bool triggerDialogueOnEnter = true;
+    public bool completeTaskAfterDialogue = true;
+    [Tooltip("玩家回到此處並處於此步驟時播放的全新台詞")]
+    public List<DialogueLine> inlineDialogueLines = new List<DialogueLine>();
+    public UnityEvent onPlayerEnter;
+}
+
 [RequireComponent(typeof(Collider))]
 public class TaskTriggerPoint : MonoBehaviour
 {
@@ -57,6 +92,7 @@ public class TaskTriggerPoint : MonoBehaviour
         public bool completeTaskAfterDialogue;
         public List<DialogueLine> inlineDialogueLines;
         public UnityEvent onPlayerEnter;
+        public bool allowFallbackToDialogueTrigger;
     }
 
     [Header("1. 預設任務與空間導引設定（未在下方清單單獨覆寫的模式會套用此區）")]
@@ -72,8 +108,10 @@ public class TaskTriggerPoint : MonoBehaviour
     public float waypointHeightOffset = 1.2f;
 
     [Header("2. 預設觸發條件設定")]
-    [Tooltip("勾選後，在正確步驟完成觸發一次後即失效，不會重複觸發")]
+    [Tooltip("勾選後，在正確步驟完成觸發一次後即不再重複觸發該步驟（不影響後續階段再次觸發）")]
     public bool triggerOnce = true;
+    [Tooltip("勾選後，若玩家在觸發區內直接推進到下一個階段，必須先離開並重新踏入觸發區才會觸發下一階段")]
+    public bool requireExitBeforeNextStage = true;
 
     [Header("3. 預設「未到達任務階段」提早觸發提示")]
     [Tooltip("勾選後，若玩家在尚未到達 Target Step Index 前就進入此區域，會跳出提示訊息且不推進任務")]
@@ -94,10 +132,14 @@ public class TaskTriggerPoint : MonoBehaviour
     [Header("5. 預設額外自訂事件（選填）")]
     public UnityEvent onPlayerEnter;
 
-    [Header("6. 各視知覺模式專屬規則覆寫（優先權最高，可為不同障礙設定不同步驟與對話）")]
+    [Header("6. 各視知覺模式專屬規則覆寫（初次觸發階段，依體驗模式切換不同步驟與對話）")]
     public List<DefectTriggerOverride> defectOverrides = new List<DefectTriggerOverride>();
 
-    private bool hasTriggered = false;
+    [Header("7. 額外後續階段規則清單（支援玩家離開後「回到此處」於後續步驟再次觸發不同內容）")]
+    public List<AdditionalTriggerStageRule> additionalStageRules = new List<AdditionalTriggerStageRule>();
+
+    private readonly HashSet<int> triggeredSteps = new HashSet<int>();
+    private bool blockTriggerUntilExit = false;
     private bool hasShownNotReadyInCurrentStay = false;
     private float lastNotReadyTime = -999f;
     private TaskManager cachedTaskManager;
@@ -151,6 +193,34 @@ public class TaskTriggerPoint : MonoBehaviour
             }
         }
 
+        // 3. 綁定所有「額外後續階段（回到此處再次觸發）」的導引點
+        if (additionalStageRules != null)
+        {
+            for (int i = 0; i < additionalStageRules.Count; i++)
+            {
+                var stage = additionalStageRules[i];
+                if (stage == null || !stage.enabledInThisMode || !stage.autoBindWaypoint || stage.targetStepIndex < 0)
+                    continue;
+
+                if (stage.defectId >= 0)
+                {
+                    AssignWaypointToProfile(stage.defectId, stage.targetStepIndex, anchor, stage.showThroughWallGuide);
+                }
+                else
+                {
+                    // defectId == -1 時，為所有包含該步驟索引的任務設定檔註冊導引點
+                    for (int p = 0; p < cachedTaskManager.taskProfiles.Count; p++)
+                    {
+                        var profile = cachedTaskManager.taskProfiles[p];
+                        if (profile != null && profile.steps != null && stage.targetStepIndex < profile.steps.Count)
+                        {
+                            AssignWaypointToProfile(profile.defectId, stage.targetStepIndex, anchor, stage.showThroughWallGuide);
+                        }
+                    }
+                }
+            }
+        }
+
 #if UNITY_EDITOR
         if (isEditorPreview && !Application.isPlaying && cachedTaskManager != null)
         {
@@ -195,47 +265,54 @@ public class TaskTriggerPoint : MonoBehaviour
     {
         if (!IsPlayerCollider(other)) return;
         hasShownNotReadyInCurrentStay = false;
+        blockTriggerUntilExit = false;
     }
 
     private void EvaluatePlayerPresence(Collider other, bool isInitialEnter)
     {
         if (!IsPlayerCollider(other)) return;
+        if (requireExitBeforeNextStage && blockTriggerUntilExit) return;
 
+        if (cachedTaskManager == null)
+            cachedTaskManager = ResolveTaskManager();
+
+        if (cachedTaskManager != null && cachedTaskManager.IsTaskCompleted)
+            return;
+
+        int currentStep = (cachedTaskManager != null) ? cachedTaskManager.CurrentStepIndex : -1;
         int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
-        ActiveTriggerRule rule = ResolveRuleForDefect(currentDefect);
+
+        ActiveTriggerRule rule = ResolveActiveRule(currentDefect, currentStep);
         if (!rule.isValid) return;
 
-        if (hasTriggered && rule.triggerOnce) return;
+        if (rule.triggerOnce && rule.targetStepIndex >= 0 && triggeredSteps.Contains(rule.targetStepIndex))
+            return;
 
         // 檢查目前的任務階段進度
-        if (rule.targetStepIndex >= 0)
+        if (rule.targetStepIndex >= 0 && cachedTaskManager != null)
         {
-            if (cachedTaskManager == null)
-                cachedTaskManager = ResolveTaskManager();
+            if (currentStep > rule.targetStepIndex) return;
 
-            if (cachedTaskManager != null)
+            // 尚未到達指定任務階段：跳出未準備提示，不鎖死任何步驟，也不推進任務
+            if (currentStep >= 0 && currentStep < rule.targetStepIndex)
             {
-                if (cachedTaskManager.IsTaskCompleted) return;
-
-                int currentStep = cachedTaskManager.CurrentStepIndex;
-                if (currentStep > rule.targetStepIndex) return;
-
-                // 尚未到達指定任務階段：跳出該模式專屬的提早踩點提示，不鎖死 hasTriggered，也不推進任務
-                if (currentStep >= 0 && currentStep < rule.targetStepIndex)
+                if (isInitialEnter && !hasShownNotReadyInCurrentStay)
                 {
-                    if (isInitialEnter && !hasShownNotReadyInCurrentStay)
-                    {
-                        TryShowNotReadyDialogue(rule);
-                    }
-                    return;
+                    TryShowNotReadyDialogue(rule);
                 }
+                return;
             }
         }
 
         // 正確到達指定任務階段：執行正式觸發
         if (DialogueManager.IsDialogueOpen) return;
 
-        hasTriggered = true;
+        if (rule.targetStepIndex >= 0)
+            triggeredSteps.Add(rule.targetStepIndex);
+
+        if (requireExitBeforeNextStage)
+            blockTriggerUntilExit = true;
+
         rule.onPlayerEnter?.Invoke();
 
         if (rule.triggerDialogueOnEnter)
@@ -248,7 +325,64 @@ public class TaskTriggerPoint : MonoBehaviour
         }
     }
 
-    private ActiveTriggerRule ResolveRuleForDefect(int defectId)
+    /// <summary>
+    /// 依「目前視知覺模式」與「目前任務步驟」選出最適合的規則：
+    /// 1. 優先比對基礎規則（Defect Override 或預設規則）是否尚未過期（currentStep <= baseRule.targetStepIndex）
+    /// 2. 若基礎步驟已完成（currentStep > baseRule.targetStepIndex），則從 Additional Stage Rules 中尋找下一個待執行的階段規則
+    /// </summary>
+    private ActiveTriggerRule ResolveActiveRule(int defectId, int currentStep)
+    {
+        ActiveTriggerRule baseRule = ResolveBaseRuleForDefect(defectId);
+
+        // 若基礎規則有效，且玩家目前步驟尚未超過基礎規則的目標步驟（或未啟用步驟追蹤），直接使用基礎規則
+        if (baseRule.isValid && (currentStep < 0 || baseRule.targetStepIndex < 0 || currentStep <= baseRule.targetStepIndex))
+        {
+            return baseRule;
+        }
+
+        // 基礎步驟已完成（例如已離開教室去做完展間任務），尋找下一個目標步驟 >= currentStep 的後續階段規則
+        AdditionalTriggerStageRule bestStage = null;
+        if (additionalStageRules != null)
+        {
+            for (int i = 0; i < additionalStageRules.Count; i++)
+            {
+                var stage = additionalStageRules[i];
+                if (stage == null || !stage.enabledInThisMode) continue;
+                if (stage.defectId >= 0 && stage.defectId != defectId) continue;
+                if (stage.targetStepIndex < 0) continue;
+                if (currentStep >= 0 && currentStep > stage.targetStepIndex) continue;
+
+                // 優先選取指定特定 defectId 的規則，其次選取通用 (-1) 規則，並取目標步驟最接近當前步驟者
+                if (bestStage == null ||
+                    stage.targetStepIndex < bestStage.targetStepIndex ||
+                    (stage.targetStepIndex == bestStage.targetStepIndex && stage.defectId >= 0 && bestStage.defectId < 0))
+                {
+                    bestStage = stage;
+                }
+            }
+        }
+
+        if (bestStage != null)
+        {
+            return new ActiveTriggerRule
+            {
+                isValid = true,
+                targetStepIndex = bestStage.targetStepIndex,
+                triggerOnce = bestStage.triggerOnce,
+                showNotReadyMessage = bestStage.showNotReadyMessage,
+                notReadyDialogueLines = bestStage.notReadyDialogueLines,
+                triggerDialogueOnEnter = bestStage.triggerDialogueOnEnter,
+                completeTaskAfterDialogue = bestStage.completeTaskAfterDialogue,
+                inlineDialogueLines = bestStage.inlineDialogueLines,
+                onPlayerEnter = bestStage.onPlayerEnter,
+                allowFallbackToDialogueTrigger = false
+            };
+        }
+
+        return new ActiveTriggerRule { isValid = false };
+    }
+
+    private ActiveTriggerRule ResolveBaseRuleForDefect(int defectId)
     {
         DefectTriggerOverride ov = FindOverrideForDefect(defectId);
         if (ov != null)
@@ -266,11 +400,11 @@ public class TaskTriggerPoint : MonoBehaviour
                 triggerDialogueOnEnter = ov.triggerDialogueOnEnter,
                 completeTaskAfterDialogue = ov.completeTaskAfterDialogue,
                 inlineDialogueLines = ov.inlineDialogueLines,
-                onPlayerEnter = ov.onPlayerEnter
+                onPlayerEnter = ov.onPlayerEnter,
+                allowFallbackToDialogueTrigger = true
             };
         }
 
-        // 未在覆寫清單中找到時，檢查預設規則是否接受此模式
         if (targetDefectId >= 0 && defectId != targetDefectId)
             return new ActiveTriggerRule { isValid = false };
 
@@ -284,7 +418,8 @@ public class TaskTriggerPoint : MonoBehaviour
             triggerDialogueOnEnter = triggerDialogueOnEnter,
             completeTaskAfterDialogue = completeTaskAfterDialogue,
             inlineDialogueLines = inlineDialogueLines,
-            onPlayerEnter = onPlayerEnter
+            onPlayerEnter = onPlayerEnter,
+            allowFallbackToDialogueTrigger = true
         };
     }
 
@@ -325,7 +460,6 @@ public class TaskTriggerPoint : MonoBehaviour
                 }
             };
 
-        // 僅顯示提醒對話，結束後不呼叫 CompleteTargetStep()，也不將 hasTriggered 設為 true
         dlgMgr.StartDialogue(linesToPlay, speakerNpc: GetComponent<NPCBehaviorController>());
     }
 
@@ -335,7 +469,7 @@ public class TaskTriggerPoint : MonoBehaviour
             ? DialogueManager.Instance
             : FindAnyObjectByType<DialogueManager>(FindObjectsInactive.Include);
 
-        // 1. 若此模式規則有填寫專屬的 Inline Dialogue Lines，優先播放該組台詞
+        // 1. 優先播放該階段規則填寫的 Inline Dialogue Lines
         if (dlgMgr != null && rule.inlineDialogueLines != null && rule.inlineDialogueLines.Count > 0 && !DialogueManager.IsDialogueOpen)
         {
             int stepToComplete = rule.targetStepIndex;
@@ -358,28 +492,31 @@ public class TaskTriggerPoint : MonoBehaviour
             return;
         }
 
-        // 2. 其次檢查同物件上是否有掛載 DialogueTrigger
-        DialogueTrigger existingTrigger = GetComponent<DialogueTrigger>();
-        if (existingTrigger != null)
+        // 2. 初次階段若 Inline Lines 留空，允許回退使用同物件上的 DialogueTrigger
+        if (rule.allowFallbackToDialogueTrigger)
         {
-            int stepToComplete = rule.targetStepIndex;
-            if (rule.completeTaskAfterDialogue)
+            DialogueTrigger existingTrigger = GetComponent<DialogueTrigger>();
+            if (existingTrigger != null)
             {
-                UnityAction onFinishOnce = null;
-                onFinishOnce = () =>
+                int stepToComplete = rule.targetStepIndex;
+                if (rule.completeTaskAfterDialogue)
                 {
-                    existingTrigger.onDialogueFinished.RemoveListener(onFinishOnce);
+                    UnityAction onFinishOnce = null;
+                    onFinishOnce = () =>
+                    {
+                        existingTrigger.onDialogueFinished.RemoveListener(onFinishOnce);
+                        CompleteTargetStep(stepToComplete);
+                    };
+                    existingTrigger.onDialogueFinished.AddListener(onFinishOnce);
+                }
+                else
+                {
                     CompleteTargetStep(stepToComplete);
-                };
-                existingTrigger.onDialogueFinished.AddListener(onFinishOnce);
-            }
-            else
-            {
-                CompleteTargetStep(stepToComplete);
-            }
+                }
 
-            existingTrigger.TriggerDialogue();
-            return;
+                existingTrigger.TriggerDialogue();
+                return;
+            }
         }
 
         // 3. 若未設定任何台詞則直接完成該步驟避免卡關
@@ -399,7 +536,8 @@ public class TaskTriggerPoint : MonoBehaviour
 
     public void ResetTrigger()
     {
-        hasTriggered = false;
+        triggeredSteps.Clear();
+        blockTriggerUntilExit = false;
         hasShownNotReadyInCurrentStay = false;
     }
 
