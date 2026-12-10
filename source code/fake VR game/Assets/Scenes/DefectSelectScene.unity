@@ -2529,7 +2529,7 @@ GameObject:
   - component: {fileID: 1071265291}
   - component: {fileID: 1071265294}
   m_Layer: 5
-  m_Name: Migraine (1)
+  m_Name: paranoid
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2601,12 +2601,12 @@ MonoBehaviour:
       m_Calls:
       - m_Target: {fileID: 1779691083}
         m_TargetAssemblyTypeName: DefectSelectManager, Assembly-CSharp
-        m_MethodName: SelectDefect
+        m_MethodName: SelectDefectAndStart
         m_Mode: 3
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
           m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
-          m_IntArgument: 4
+          m_IntArgument: 9
           m_FloatArgument: 0
           m_StringArgument: 
           m_BoolArgument: 0
@@ -3770,7 +3770,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 
+  m_text: "\u88AB\u5BB3\u5984\u60F3"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: bfe670e875231734598b8ffdcd4d7d20, type: 2}
   m_sharedMaterial: {fileID: 6105520199779406489, guid: bfe670e875231734598b8ffdcd4d7d20, type: 2}

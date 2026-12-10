@@ -114,7 +114,7 @@ public class ReversePhiSpaceTimePlotter : MonoBehaviour
 
         int curFrame = (targetStripeDisplay != null) ? targetStripeDisplay.CurrentFrameIndex : 0;
         bool curBipolar = (targetStripeDisplay != null) ? targetStripeDisplay.IsBipolarInversionEnabled : true;
-        float curStepCycles = (targetStripeDisplay != null) ? targetStripeDisplay.rightStepCycles : 0.25f;
+        float curStepCycles = (targetStripeDisplay != null) ? targetStripeDisplay.rightStepCycles : 0.40f;
 
         if (!force &&
             curFrame == lastFrameIndex &&
@@ -196,7 +196,7 @@ public class ReversePhiSpaceTimePlotter : MonoBehaviour
         {
             float t = (float)(py - PlotBottom) / Mathf.Max(1, plotH - 1);
             float lum = Mathf.Lerp(0.18f, 0.96f, t);
-            byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(lum * 255f), 0, 255);
+            byte g = (byte)Mathf.RoundToInt(lum * 255f);
             Color32 barCol = new Color32(g, g, g, 255);
 
             int rowStart = py * TexW;

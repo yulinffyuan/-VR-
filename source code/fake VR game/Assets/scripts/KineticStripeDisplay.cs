@@ -30,9 +30,9 @@ public class KineticStripeDisplay : MonoBehaviour
     [Range(5f, 100f)]
     public float playbackFPS = 8f;
 
-    [Tooltip("每步向右移動的週期量（預設 0.25 = 1/4 週期，使兩組向右位移影格連貫推進）")]
-    [Range(0.05f, 0.5f)]
-    public float rightStepCycles = 0.25f;
+    [Tooltip("每步向右移動的週期量（預設 0.40 週期，可在 Inspector 滑桿 0.05 ~ 3.00 之間自由控制）")]
+    [Range(0.05f, 3.00f)]
+    public float rightStepCycles = 0.40f;
 
     [Tooltip("勾選後，序列的第 3、4 幀會執行雙極反轉（黑白互換）；取消則全部維持正極性連續向右")]
     public bool enableBipolarInversionPair = true;
@@ -150,18 +150,19 @@ public class KineticStripeDisplay : MonoBehaviour
             }
         }
 
-        RenderStimulusTexture(force: false);
+        // 當使用者在 Inspector 拖曳 Right Step Cycles 或其他參數時，立即強制重繪
+        bool paramChanged = !Mathf.Approximately(rightStepCycles, lastRenderedStepCycles) ||
+                            enableBipolarInversionPair != lastRenderedBipolar ||
+                            isPaused != lastRenderedPaused;
+
+        RenderStimulusTexture(force: paramChanged);
     }
 
-    /// <summary>
-    /// 取得指定絕對影格下的「向右位移步數」與「是否為雙極反轉影格（每 4 幀中第 2、3 幀為反轉對）」
-    /// </summary>
     public void GetSequenceFrameState(int absFrame, out int rightDisplacementStep, out bool isBipolarInverted)
     {
         int wrappedFrame = Mathf.Max(0, absFrame);
         rightDisplacementStep = wrappedFrame;
         int slotInFour = wrappedFrame % 4;
-        // 0, 1: 兩個連續向右移動的正極性影格；2, 3: 兩個雙極反轉影格（同時延續向右位移）
         isBipolarInverted = enableBipolarInversionPair && (slotInFour >= 2);
     }
 
@@ -240,10 +241,6 @@ public class KineticStripeDisplay : MonoBehaviour
         displayTexture.Apply(false);
     }
 
-    /// <summary>
-    /// 計算指定水平座標與位移步數下的光柵亮度：
-    /// rightDisplacementStep 增加時，相位減去 rightStepCycles 使波形向右（+X）移動
-    /// </summary>
     public float EvaluateLuminanceAtFrame(float normX, int rightDisplacementStep, bool invertPolarity)
     {
         float xDeg = Mathf.Lerp(-2f, 2f, normX);
@@ -259,7 +256,6 @@ public class KineticStripeDisplay : MonoBehaviour
         float k = 1.0f / Mathf.Max(0.12f, edgeSoftness * 0.55f);
         float shaped = (float)System.Math.Tanh(wave * k);
 
-        // 雙極反轉：黑白極性完整翻轉
         if (invertPolarity)
             shaped = -shaped;
 
@@ -308,7 +304,23 @@ public class KineticStripeDisplay : MonoBehaviour
         }
     }
 
-    // --- 供展間控制台按鈕綁定的互動方法 ---
+    // --- 供程式碼或按鈕呼叫的即時控制方法 ---
+
+    public void SetRightStepCycles(float newCycles)
+    {
+        rightStepCycles = Mathf.Clamp(newCycles, 0.05f, 1.00f);
+        RenderStimulusTexture(force: true);
+    }
+
+    public void IncreaseRightStepAmplitude(float delta = 0.05f)
+    {
+        SetRightStepCycles(rightStepCycles + delta);
+    }
+
+    public void DecreaseRightStepAmplitude(float delta = 0.05f)
+    {
+        SetRightStepCycles(rightStepCycles - delta);
+    }
 
     public void ToggleReversePhiContrast()
     {

@@ -5,6 +5,8 @@ using UnityEngine.InputSystem;
 
 public class VisualEffectManager : MonoBehaviour
 {
+    public static bool IsParanoidGlobalActive { get; private set; } = false;
+
     [Header("Volume 參考")]
     public Volume colorBlindVolume;
     public Volume myopiaVolume;
@@ -13,6 +15,8 @@ public class VisualEffectManager : MonoBehaviour
     public Volume hyperopiaVolume;
     public Volume shroomsVolume;
     public Volume macularVolume;
+    [Tooltip("被害妄想症 Volume（請掛載 Vignette 四周變暗 + Color Adjustments 飽和度降低）")]
+    public Volume paranoidVolume;
 
     [Header("3D 遮罩與相機參考")]
     public GameObject migraineMaskObject;
@@ -49,9 +53,12 @@ public class VisualEffectManager : MonoBehaviour
     private bool isKetamineActive = false;
     private bool isHyperopiaActive = false;
     private bool isShroomsActive = false;
+    private bool isAkinetopsiaActive = false;
     private bool isMacularActive = false;
+    private bool isParanoidActive = false;
 
     private float ketamineWeight = 0f;
+    private float akinetopsiaWeight = 0f;
     private float macularWeight = 0f;
     private ColorAdjustments shroomsColor;
 
@@ -63,6 +70,7 @@ public class VisualEffectManager : MonoBehaviour
         if (ketamineVolume != null) ketamineVolume.weight = 0f;
         if (hyperopiaVolume != null) hyperopiaVolume.weight = 0f;
         if (macularVolume != null) macularVolume.weight = 0f;
+        if (paranoidVolume != null) paranoidVolume.weight = 0f;
 
         if (shroomsVolume != null)
         {
@@ -74,7 +82,9 @@ public class VisualEffectManager : MonoBehaviour
         if (migraineMaskObject != null) migraineMaskObject.SetActive(false);
         if (macularScotoma != null) macularScotoma.SetIntensity(0f);
 
-        ReversePhiRenderFeature.isGlobalActive = false;
+        AkinetopsiaRenderFeature.isGlobalActive = false;
+        AkinetopsiaRenderFeature.effectIntensity = 0f;
+        IsParanoidGlobalActive = false;
 
         int selectedDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
         Debug.Log("遊戲開始，載入障礙模式：" + selectedDefect);
@@ -90,25 +100,57 @@ public class VisualEffectManager : MonoBehaviour
             case 4: isKetamineActive = true; break;
             case 5: isHyperopiaActive = true; break;
             case 6: isShroomsActive = true; break;
+            case 7: isAkinetopsiaActive = true; break;
             case 8: isMacularActive = true; break;
+            case 9:
+                isParanoidActive = true;
+                IsParanoidGlobalActive = true;
+                break;
         }
     }
 
     void OnDisable()
     {
-        ReversePhiRenderFeature.isGlobalActive = false;
+        IsParanoidGlobalActive = false;
+        AkinetopsiaRenderFeature.isGlobalActive = false;
+        AkinetopsiaRenderFeature.effectIntensity = 0f;
         VisualAfterimageRenderFeature.isGlobalActive = false;
         VisualAfterimageRenderFeature.trailIntensity = 0f;
     }
 
     void Update()
     {
+        IsParanoidGlobalActive = isParanoidActive;
+
         UpdateVolumeWeight(colorBlindVolume, isColorBlindActive);
         UpdateVolumeWeight(myopiaVolume, isMyopiaActive);
         UpdateVolumeWeight(migraineVolume, isMigraineActive);
         UpdateVolumeWeight(hyperopiaVolume, isHyperopiaActive);
         UpdateVolumeWeight(shroomsVolume, isShroomsActive);
+        UpdateVolumeWeight(paranoidVolume, isParanoidActive);
 
+        // 同步聽覺扭曲與被害妄想低語狀態
+        if (PerceptualAudioManager.Instance != null)
+        {
+            if (isParanoidActive)
+                PerceptualAudioManager.Instance.SetDefectId(9);
+            else if (isKetamineActive)
+                PerceptualAudioManager.Instance.SetDefectId(4);
+            else if (isShroomsActive)
+                PerceptualAudioManager.Instance.SetDefectId(6);
+            else if (isMigraineActive)
+                PerceptualAudioManager.Instance.SetDefectId(3);
+            else
+                PerceptualAudioManager.Instance.SetDefectId(0);
+        }
+
+        // 模式 7：運動盲（Akinetopsia）平滑過渡
+        float targetAkinetopsia = isAkinetopsiaActive ? 1.0f : 0.0f;
+        akinetopsiaWeight = Mathf.MoveTowards(akinetopsiaWeight, targetAkinetopsia, transitionSpeed * Time.deltaTime);
+        AkinetopsiaRenderFeature.isGlobalActive = akinetopsiaWeight > 0.01f;
+        AkinetopsiaRenderFeature.effectIntensity = akinetopsiaWeight;
+
+        // 模式 8：黃斑部病變
         float targetMacular = isMacularActive ? 1.0f : 0.0f;
         macularWeight = Mathf.MoveTowards(macularWeight, targetMacular, transitionSpeed * Time.deltaTime);
         if (macularVolume != null) macularVolume.weight = macularWeight;
@@ -172,7 +214,9 @@ public class VisualEffectManager : MonoBehaviour
             if (Keyboard.current.kKey.wasPressedThisFrame) ToggleKetamine();
             if (Keyboard.current.hKey.wasPressedThisFrame) ToggleHyperopia();
             if (Keyboard.current.sKey.wasPressedThisFrame) ToggleShrooms();
+            if (Keyboard.current.pKey.wasPressedThisFrame) ToggleAkinetopsia();
             if (Keyboard.current.bKey.wasPressedThisFrame) ToggleMacularDegeneration();
+            if (Keyboard.current.oKey.wasPressedThisFrame) ToggleParanoid();
         }
     }
 
@@ -190,7 +234,9 @@ public class VisualEffectManager : MonoBehaviour
     public void ToggleHyperopia() => isHyperopiaActive = !isHyperopiaActive;
     public void ToggleKetamine() => isKetamineActive = !isKetamineActive;
     public void ToggleShrooms() => isShroomsActive = !isShroomsActive;
+    public void ToggleAkinetopsia() => isAkinetopsiaActive = !isAkinetopsiaActive;
     public void ToggleMacularDegeneration() => isMacularActive = !isMacularActive;
+    public void ToggleParanoid() => isParanoidActive = !isParanoidActive;
 
     public void ToggleMigraineAura()
     {
@@ -206,10 +252,15 @@ public class VisualEffectManager : MonoBehaviour
         isKetamineActive = false;
         isHyperopiaActive = false;
         isShroomsActive = false;
+        isAkinetopsiaActive = false;
         isMacularActive = false;
+        isParanoidActive = false;
+        IsParanoidGlobalActive = false;
         ketamineWeight = 0f;
+        akinetopsiaWeight = 0f;
         macularWeight = 0f;
-        ReversePhiRenderFeature.isGlobalActive = false;
+        AkinetopsiaRenderFeature.isGlobalActive = false;
+        AkinetopsiaRenderFeature.effectIntensity = 0f;
         VisualAfterimageRenderFeature.isGlobalActive = false;
         VisualAfterimageRenderFeature.trailIntensity = 0f;
 

@@ -17,6 +17,23 @@ MonoBehaviour:
     shader: {fileID: 4800000, guid: 78581b1b563459b41a4e5afe27eb56fb, type: 3}
     maxPersistence: 0.88
     chromaticStrength: 1
+--- !u!114 &-3288755822441523739
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 26b5f422bc652584c83b2f13421e88ef, type: 3}
+  m_Name: AkinetopsiaRenderFeature
+  m_EditorClassIdentifier: Assembly-CSharp::AkinetopsiaRenderFeature
+  m_Active: 1
+  settings:
+    shader: {fileID: 4800000, guid: 24364934c86a54d489a27e7f50d8ab32, type: 3}
+    freezeInterval: 0.4
+    ghostTrailWeight: 0.28
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46,7 +63,8 @@ MonoBehaviour:
   - {fileID: 4366547845352484365}
   - {fileID: 6912410996160907774}
   - {fileID: -5097779653271960328}
-  m_RendererFeatureMap: a19ac313aeed2e500d6efb602118993cfec9ac6f2dd1ed5ff8c4821f6a0c41b9l
+  - {fileID: -3288755822441523739}
+  m_RendererFeatureMap: a19ac313aeed2e500d6efb602118993cfec9ac6f2dd1ed5ff8c4821f6a0c41b9e515600a01fe5bd2l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -112,7 +130,8 @@ MonoBehaviour:
   settings:
     shader: {fileID: 4800000, guid: 24364934c86a54d489a27e7f50d8ab32, type: 3}
     blend: 0.5
-    offset: {x: 0.015, y: 0}
+    flipFrequency: 10
+    sampleRadius: 0.065
 --- !u!114 &6912410996160907774
 MonoBehaviour:
   m_ObjectHideFlags: 1

@@ -8,9 +8,9 @@ using TMPro;
 
 public enum DialogueFacePlayerMode
 {
-    FollowNPCSetting = 0,
-    FacePlayer = 1,
-    DoNotFacePlayer = 2
+    FollowNPCSetting = 0, // 依照該 NPC 身上 NPCBehaviorController 的設定（預設，完全不衝突）
+    FacePlayer = 1,       // 此對話／此句台詞強制轉身面向玩家
+    DoNotFacePlayer = 2   // 此對話／此句台詞不面向玩家（維持原朝向或轉回原朝向）
 }
 
 [System.Serializable]
@@ -20,8 +20,16 @@ public class DialogueLine
     public string speakerName = "內心獨白";
 
     [TextArea(2, 5)]
-    [Tooltip("對話內容（支援 Rich Text 顏色標記，例如 <color=#FFD659>紅色原子筆</color>）")]
+    [Tooltip("正常視覺下的對話內容（支援 Rich Text 顏色標記，例如 <color=#FFD659>紅色原子筆</color>）")]
     public string content;
+
+    [Header("NPC 語音與被害妄想症替換（選填）")]
+    [Tooltip("此句台詞對應的 NPC 語音音檔（留空則不播放語音）")]
+    public AudioClip voiceClip;
+
+    [TextArea(2, 5)]
+    [Tooltip("【被害妄想症模式專用】若填寫此欄，在被害妄想症模式下會播原本的 Voice Clip，但對話框文字會改顯示這裡的威脅內容")]
+    public string paranoidContent;
 
     [Header("NPC 轉向與動畫連動（選填）")]
     [Tooltip("選擇講這句台詞時 NPC 是否面向玩家（預設 FollowNPCSetting = 依 NPC 自身設定，不衝突）")]
@@ -51,13 +59,14 @@ public class DialogueManager : MonoBehaviour
     public GameObject touchUICanvas;
 
     [Header("NPC 面向玩家預設規則（不與 NPCBehaviorController 衝突）")]
+    [Tooltip("當單句台詞與 DialogueTrigger 皆設為 FollowNPCSetting 時的預設行為（建議維持 FollowNPCSetting）")]
     public DialogueFacePlayerMode defaultFacePlayerMode = DialogueFacePlayerMode.FollowNPCSetting;
 
     [Header("打字機與動畫設定")]
     public float typingInterval = 0.035f;
     public float panelFadeSpeed = 14f;
 
-    [Header("輸入綁定（選填，未綁定亦會自動偵測手把 A 鍵與鍵盤 E / Space 鍵）")]
+    [Header("輸入綁定（選填，未綁定亦會自動偵測手把 A 鍵與點擊）")]
     public InputActionReference advanceDialogueAction;
 
     private readonly Queue<DialogueLine> lineQueue = new Queue<DialogueLine>();
@@ -128,13 +137,13 @@ public class DialogueManager : MonoBehaviour
 
     void OnEnable()
     {
-        if (advanceDialogueAction != null && advanceDialogueAction.action != null)
+        if (advanceDialogueAction != null)
             advanceDialogueAction.action.Enable();
     }
 
     void OnDisable()
     {
-        if (advanceDialogueAction != null && advanceDialogueAction.action != null)
+        if (advanceDialogueAction != null)
             advanceDialogueAction.action.Disable();
     }
 
@@ -161,9 +170,8 @@ public class DialogueManager : MonoBehaviour
     {
         if (continueHintText == null) return;
 
-        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
-        string keyLabel = (isVR || isTouch) ? "A" : "E";
+        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+        string keyLabel = (Gamepad.current != null) ? "A" : (isDebug ? "E / 點擊" : "A / 點擊");
 
         if (isTyping)
         {
@@ -181,8 +189,9 @@ public class DialogueManager : MonoBehaviour
     private void HandleAdvanceInput()
     {
         bool pressed = false;
+        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
-        if (advanceDialogueAction != null && advanceDialogueAction.action != null && advanceDialogueAction.action.WasPressedThisFrame())
+        if (advanceDialogueAction != null && advanceDialogueAction.action.WasPressedThisFrame())
         {
             pressed = true;
         }
@@ -190,12 +199,19 @@ public class DialogueManager : MonoBehaviour
         {
             pressed = true;
         }
-        // 全域保留鍵盤 E 與 Space 鍵推進對話（不受 DebugMode 限制）
+#if UNITY_EDITOR
         else if (Keyboard.current != null &&
                  (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
         {
             pressed = true;
         }
+#else
+        else if (isDebug && Keyboard.current != null &&
+                 (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
+        {
+            pressed = true;
+        }
+#endif
 
         if (pressed)
         {
@@ -203,6 +219,9 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 開始播放一組對話序列（完全相容既有呼叫方式，並支援 NPC 行為與被害妄想症替換）
+    /// </summary>
     public void StartDialogue(
         List<DialogueLine> lines,
         Action onComplete = null,
@@ -223,10 +242,15 @@ public class DialogueManager : MonoBehaviour
             return;
         }
 
+        bool isParanoidMode = IsParanoidActive();
+
         lineQueue.Clear();
         for (int i = 0; i < lines.Count; i++)
         {
-            if (lines[i] != null && !string.IsNullOrWhiteSpace(lines[i].content))
+            if (lines[i] == null) continue;
+            bool hasNormalText = !string.IsNullOrWhiteSpace(lines[i].content);
+            bool hasParanoidText = isParanoidMode && !string.IsNullOrWhiteSpace(lines[i].paranoidContent);
+            if (hasNormalText || hasParanoidText)
                 lineQueue.Enqueue(lines[i]);
         }
 
@@ -270,8 +294,7 @@ public class DialogueManager : MonoBehaviour
             if (dialogueBodyText != null)
             {
                 dialogueBodyText.text = currentFullText;
-                dialogueBodyText.UpdateMeshPadding();
-                dialogueBodyText.ForceMeshUpdate(true, true);
+                dialogueBodyText.ForceMeshUpdate();
                 dialogueBodyText.maxVisibleCharacters = dialogueBodyText.textInfo.characterCount;
             }
             isTyping = false;
@@ -290,12 +313,23 @@ public class DialogueManager : MonoBehaviour
         }
 
         DialogueLine line = lineQueue.Dequeue();
-        currentFullText = line.content;
+
+        bool isParanoidMode = IsParanoidActive();
+        currentFullText = (isParanoidMode && !string.IsNullOrWhiteSpace(line.paranoidContent))
+            ? line.paranoidContent
+            : line.content;
 
         bool hasSpeaker = !string.IsNullOrWhiteSpace(line.speakerName);
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
         if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
 
+        // 播放 NPC 對應語音（並套用當前視知覺音效濾波）
+        if (PerceptualAudioManager.Instance != null)
+        {
+            PerceptualAudioManager.Instance.PlayNpcVoice(line.voiceClip);
+        }
+
+        // 解析此句台詞的最終面向規則：單句設定 > 整段對話設定 > NPC 自身設定
         DialogueFacePlayerMode resolvedFaceMode = (line.facePlayerMode != DialogueFacePlayerMode.FollowNPCSetting)
             ? line.facePlayerMode
             : activeDialogueFaceMode;
@@ -316,18 +350,11 @@ public class DialogueManager : MonoBehaviour
         isTyping = true;
         if (continueHintText != null) continueHintText.alpha = 1f;
 
-        if (speakerNameText != null && speakerNameText.gameObject.activeInHierarchy)
-        {
-            speakerNameText.UpdateMeshPadding();
-            speakerNameText.ForceMeshUpdate(true, true);
-        }
-
         if (dialogueBodyText != null)
         {
             dialogueBodyText.text = fullText;
             dialogueBodyText.maxVisibleCharacters = 0;
-            dialogueBodyText.UpdateMeshPadding();
-            dialogueBodyText.ForceMeshUpdate(true, true);
+            dialogueBodyText.ForceMeshUpdate();
 
             int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
             for (int i = 1; i <= totalVisibleChars; i++)
@@ -346,6 +373,11 @@ public class DialogueManager : MonoBehaviour
         isTyping = false;
         isOpen = false;
 
+        if (PerceptualAudioManager.Instance != null)
+        {
+            PerceptualAudioManager.Instance.StopNpcVoice();
+        }
+
         if (dialogueCanvasGroup != null)
         {
             dialogueCanvasGroup.blocksRaycasts = false;
@@ -359,14 +391,19 @@ public class DialogueManager : MonoBehaviour
         }
         activeDialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting;
 
-        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouchEnabled = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
         SetTouchUIVisible(isTouchEnabled);
 
         onLineStartedCallback = null;
         Action callback = onDialogueCompleteCallback;
         onDialogueCompleteCallback = null;
         callback?.Invoke();
+    }
+
+    private bool IsParanoidActive()
+    {
+        return VisualEffectManager.IsParanoidGlobalActive ||
+               PlayerPrefs.GetInt("SelectedDefect", 0) == 9;
     }
 
     private void SetTouchUIVisible(bool visible)
