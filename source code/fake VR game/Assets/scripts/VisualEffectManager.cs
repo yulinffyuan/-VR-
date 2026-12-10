@@ -51,12 +51,15 @@ public class VisualEffectManager : MonoBehaviour
     [Tooltip("全階段皆維持的低飽和度數值（寧靜狀態也不會恢復彩色）")]
     [Range(-100f, 0f)]
     public float paranoidBaseSaturation = -65f;
-    [Tooltip("一般／加重階段的四周暗角強度")]
+    [Tooltip("一般／加重階段的四周暗角強度（進遊戲即可見）")]
     [Range(0f, 1f)]
-    public float paranoidNormalVignette = 0.55f;
+    public float paranoidNormalVignette = 0.58f;
+    [Tooltip("四周暗角平滑度")]
+    [Range(0.05f, 1f)]
+    public float paranoidVignetteSmoothness = 0.42f;
     [Tooltip("嚴重階段（事件回歸）的四周暗角強度")]
     [Range(0f, 1f)]
-    public float paranoidSevereVignette = 0.72f;
+    public float paranoidSevereVignette = 0.74f;
     [Tooltip("一般／加重階段的曝光壓暗程度")]
     public float paranoidNormalExposure = -0.35f;
     [Tooltip("嚴重階段的曝光壓暗程度")]
@@ -77,7 +80,6 @@ public class VisualEffectManager : MonoBehaviour
     private float macularWeight = 0f;
     private ColorAdjustments shroomsColor;
 
-    // 被害妄想症 Volume 子元件快取（用於獨立控制暗角消散與保留低飽和度）
     private Vignette paranoidVignetteComp;
     private ColorAdjustments paranoidColorComp;
     private float currentParanoidVignette = 0f;
@@ -97,8 +99,11 @@ public class VisualEffectManager : MonoBehaviour
             paranoidVolume.weight = 0f;
             if (paranoidVolume.profile != null)
             {
-                paranoidVolume.profile.TryGet(out paranoidVignetteComp);
-                paranoidVolume.profile.TryGet(out paranoidColorComp);
+                if (!paranoidVolume.profile.TryGet(out paranoidVignetteComp))
+                    paranoidVignetteComp = paranoidVolume.profile.Add<Vignette>(true);
+
+                if (!paranoidVolume.profile.TryGet(out paranoidColorComp))
+                    paranoidColorComp = paranoidVolume.profile.Add<ColorAdjustments>(true);
             }
         }
 
@@ -135,6 +140,11 @@ public class VisualEffectManager : MonoBehaviour
             case 9:
                 isParanoidActive = true;
                 IsParanoidGlobalActive = true;
+                // 進遊戲時立即設定初始四周暗角與低飽和度，避免第一幀全亮
+                currentParanoidVignette = paranoidNormalVignette;
+                currentParanoidExposure = paranoidNormalExposure;
+                if (paranoidVolume != null) paranoidVolume.weight = 1f;
+                ApplyParanoidOverridesImmediate();
                 break;
         }
     }
@@ -159,7 +169,6 @@ public class VisualEffectManager : MonoBehaviour
         UpdateVolumeWeight(shroomsVolume, isShroomsActive);
         UpdateVolumeWeight(paranoidVolume, isParanoidActive);
 
-        // 同步聽覺扭曲與被害妄想低語狀態
         if (PerceptualAudioManager.Instance != null)
         {
             if (isParanoidActive)
@@ -174,16 +183,13 @@ public class VisualEffectManager : MonoBehaviour
                 PerceptualAudioManager.Instance.SetDefectId(0);
         }
 
-        // 模式 9：被害妄想症階段性視覺調整（寧靜狀態暗角消散、保留低飽和度；嚴重階段壓迫回歸）
         UpdateParanoidVisualStages();
 
-        // 模式 7：運動盲（Akinetopsia）平滑過渡
         float targetAkinetopsia = isAkinetopsiaActive ? 1.0f : 0.0f;
         akinetopsiaWeight = Mathf.MoveTowards(akinetopsiaWeight, targetAkinetopsia, transitionSpeed * Time.deltaTime);
         AkinetopsiaRenderFeature.isGlobalActive = akinetopsiaWeight > 0.01f;
         AkinetopsiaRenderFeature.effectIntensity = akinetopsiaWeight;
 
-        // 模式 8：黃斑部病變
         float targetMacular = isMacularActive ? 1.0f : 0.0f;
         macularWeight = Mathf.MoveTowards(macularWeight, targetMacular, transitionSpeed * Time.deltaTime);
         if (macularVolume != null) macularVolume.weight = macularWeight;
@@ -259,7 +265,7 @@ public class VisualEffectManager : MonoBehaviour
 
         PerceptualAudioManager.ParanoidWhisperStage stage = (PerceptualAudioManager.Instance != null)
             ? PerceptualAudioManager.Instance.CurrentWhisperStage
-            : PerceptualAudioManager.ParanoidWhisperStage.Escalating;
+            : PerceptualAudioManager.ParanoidWhisperStage.Mild;
 
         float targetVignette;
         float targetExposure;
@@ -267,7 +273,7 @@ public class VisualEffectManager : MonoBehaviour
         switch (stage)
         {
             case PerceptualAudioManager.ParanoidWhisperStage.Muted:
-                // 寧靜狀態：四周暗角與曝光壓抑完全消散，但保留低飽和度
+                // 完成第 6 階段後的寧靜狀態：四周暗角與曝光壓抑完全消散，但保留低飽和度
                 targetVignette = 0f;
                 targetExposure = 0f;
                 break;
@@ -291,14 +297,20 @@ public class VisualEffectManager : MonoBehaviour
         currentParanoidVignette = Mathf.MoveTowards(currentParanoidVignette, targetVignette, step);
         currentParanoidExposure = Mathf.MoveTowards(currentParanoidExposure, targetExposure, step);
 
+        ApplyParanoidOverridesImmediate();
+    }
+
+    private void ApplyParanoidOverridesImmediate()
+    {
         if (paranoidVignetteComp != null)
         {
+            paranoidVignetteComp.color.Override(Color.black);
             paranoidVignetteComp.intensity.Override(currentParanoidVignette);
+            paranoidVignetteComp.smoothness.Override(paranoidVignetteSmoothness);
         }
 
         if (paranoidColorComp != null)
         {
-            // 低飽和度在整個被害妄想模式期間（含寧靜階段）始終維持不變
             paranoidColorComp.saturation.Override(paranoidBaseSaturation);
             paranoidColorComp.postExposure.Override(currentParanoidExposure);
         }

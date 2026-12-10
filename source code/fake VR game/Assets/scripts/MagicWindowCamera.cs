@@ -1,38 +1,23 @@
-using System.Runtime.InteropServices;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
+using UnityEngine.XR;
 
 public class MagicWindowCamera : MonoBehaviour
 {
-    private GameObject yawContainer;   // 外層：負責右蘑菇頭 / 方向鍵 / 觸控的水平轉向 (Yaw)
-    private GameObject gyroContainer;  // 中層：負責手機陀螺儀三軸姿態
-    private GameObject pitchContainer; // 內層：負責右蘑菇頭 / 方向鍵 / 觸控的上下抬頭 (Pitch)，同步帶動雙眼與 VR UI
+    [Header("VR 層級參考（留空會自動抓取父物件 CameraPivot）")]
+    [Tooltip("Main Camera 的父物件，負責承接右搖桿、方向鍵、觸控與滑鼠旋轉")]
+    public Transform cameraPivot;
 
     [Header("輸入綁定")]
     public InputActionReference recenterAction;
     public InputActionReference fineTuneAction;
 
-    [Header("橫向視角基準")]
-    public float landscapeZOffset = -90f;
-
-    [Header("右蘑菇頭微調與手感曲線")]
-    [Tooltip("推滿搖桿或按住方向鍵時的最大轉速（度/秒），會再乘上設定選單的搖桿靈敏度")]
+    [Header("微調速度、滑鼠與觸控設定")]
     public float baseFineTuneSpeed = 150f;
-    [Tooltip("右蘑菇頭中心死區，過濾手把老化飄移")]
-    [Range(0.05f, 0.3f)]
-    public float stickDeadzone = 0.12f;
-    [Tooltip("非線性微調指數（大於 1 時：輕推極慢方便精準瞄準小物，推到底快速轉身）")]
-    [Range(1.0f, 3.0f)]
-    public float stickResponseExponent = 1.85f;
-    [Tooltip("右蘑菇頭轉向阻尼平滑時間（秒），消除突然啟停造成的 VR 暈眩感")]
-    [Range(0f, 0.25f)]
-    public float stickSmoothTime = 0.06f;
-
-    [Header("VR 轉頭連動與快捷輔助")]
-    [Tooltip("勾選後，按下右蘑菇頭 (R3 / RightStickPress) 即可一鍵回正視角")]
-    public bool allowRightStickPressRecenter = true;
-    [Tooltip("直接觸控螢幕滑動的靈敏度")]
+    [Tooltip("電腦端滑鼠移動轉動視角的基礎靈敏度")]
+    public float mouseLookSensitivity = 0.14f;
     public float touchSensitivity = 0.15f;
     public bool invertY = false;
 
@@ -40,91 +25,66 @@ public class MagicWindowCamera : MonoBehaviour
     public float maxPitch = 80f;
 
     private float currentFineTuneSpeed;
+    private float currentMouseSensitivity;
     private float currentTouchSensitivity;
-    private float gyroSensitivity = 1.0f;
+    private bool isVRMode = false;
     private bool isTouchEnabled = false;
 
     private float joystickYaw = 0f;
     private float joystickPitch = 0f;
-    private Vector2 smoothedStickVelocity = Vector2.zero;
-    private Vector2 stickSmoothVelRef = Vector2.zero;
+    private int cursorLockedFrame = -1;
 
-    private Quaternion gyroCalibrationOffset = Quaternion.identity;
-    private bool sensorInitialized = false;
-    private bool hasCalibratedInitialPose = false;
+    private readonly List<XRInputSubsystem> xrInputSubsystems = new List<XRInputSubsystem>();
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-    private bool webPermissionRequested = false;
-
-    [DllImport("__Internal")]
-    private static extern void RequestWebDeviceOrientation();
-#endif
-
-    void Awake()
-    {
-        EnsureCameraRig();
-    }
+    /// <summary>
+    /// 供 GazeInteractor 判斷本幀是否剛點擊畫面鎖定游標（避免鎖定瞬間誤觸互動）
+    /// </summary>
+    public static bool JustLockedCursorThisFrame { get; private set; } = false;
 
     void Start()
     {
-        RefreshSettings();
         EnsureCameraRig();
-        TryInitializeAttitudeSensor();
-    }
 
-    public Transform EnsureCameraRig()
-    {
-        if (pitchContainer != null)
-            return pitchContainer.transform;
-
-        Transform originalParent = transform.parent;
-        Vector3 worldPos = transform.position;
-
-        yawContainer = new GameObject("YawContainer");
-        yawContainer.transform.position = worldPos;
-        yawContainer.transform.SetParent(originalParent, true);
-
-        gyroContainer = new GameObject("GyroContainer");
-        gyroContainer.transform.position = worldPos;
-        gyroContainer.transform.SetParent(yawContainer.transform, true);
-
-        pitchContainer = new GameObject("PitchContainer");
-        pitchContainer.transform.position = worldPos;
-        pitchContainer.transform.SetParent(gyroContainer.transform, true);
-
-        transform.SetParent(pitchContainer.transform, false);
         transform.localPosition = Vector3.zero;
         transform.localRotation = Quaternion.identity;
 
-        return pitchContainer.transform;
+        RefreshSettings();
+        Invoke(nameof(Recenter), 0.5f);
     }
 
-    private void TryInitializeAttitudeSensor()
+    /// <summary>
+    /// 供 GameModeManager 呼叫，確保 CameraPivot 層級已正確綁定並回傳 cameraPivot
+    /// </summary>
+    public Transform EnsureCameraRig()
     {
-        if (sensorInitialized) return;
-
-        if (AttitudeSensor.current != null)
+        if (cameraPivot == null)
         {
-            if (!AttitudeSensor.current.enabled)
-            {
-                InputSystem.EnableDevice(AttitudeSensor.current);
-            }
-            sensorInitialized = true;
-            Debug.Log("[MagicWindowCamera] 已成功偵測並啟用 AttitudeSensor！");
+            cameraPivot = transform.parent;
         }
+
+        if (cameraPivot == null)
+        {
+            Debug.LogError("[MagicWindowCamera] 找不到父物件 CameraPivot！請確認 Main Camera 位於 CameraPivot 底下。");
+        }
+
+        return cameraPivot;
     }
 
     public void RefreshSettings()
     {
+        EnsureCameraRig();
+
         float joySens = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
         currentFineTuneSpeed = baseFineTuneSpeed * joySens;
+        currentMouseSensitivity = mouseLookSensitivity * joySens;
         currentTouchSensitivity = touchSensitivity * joySens;
-        gyroSensitivity = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
-        isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
 
-        if (PlayerPrefs.HasKey("InvertY"))
+        isVRMode = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        isTouchEnabled = !isVRMode && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+
+        if (!isVRMode)
         {
-            invertY = PlayerPrefs.GetInt("InvertY", 0) == 1;
+            transform.localRotation = Quaternion.identity;
         }
     }
 
@@ -157,164 +117,109 @@ public class MagicWindowCamera : MonoBehaviour
         {
             fineTuneAction.action.Disable();
         }
+
+        UnlockCursor();
     }
 
     void Update()
     {
-        EnsureCameraRig();
+        JustLockedCursorThisFrame = (Time.frameCount == cursorLockedFrame);
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-        if (!webPermissionRequested &&
-            ((Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame) ||
-             (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)))
+        // 1. 遊戲暫停（開啟暫停選單）：釋放並顯示游標以點擊選單按鈕
+        if (Time.timeScale == 0f || cameraPivot == null)
         {
-            webPermissionRequested = true;
-            RequestWebDeviceOrientation();
-        }
-#endif
-        if (!sensorInitialized)
-        {
-            TryInitializeAttitudeSensor();
+            UnlockCursor();
+            return;
         }
 
-        // 1. 處理陀螺儀硬體姿態
-        if (AttitudeSensor.current != null)
+        // 2. 對話開啟期間：凍結視角轉動，但電腦模式下保持游標隱藏不干擾閱讀
+        if (DialogueManager.IsDialogueOpen)
         {
-            Quaternion deviceAttitude = AttitudeSensor.current.attitude.ReadValue();
-            bool hasValidData = Mathf.Abs(deviceAttitude.x) + Mathf.Abs(deviceAttitude.y) + Mathf.Abs(deviceAttitude.z) > 0.001f;
-
-            if (hasValidData && !hasCalibratedInitialPose)
+            if (!isVRMode && !isTouchEnabled && Cursor.lockState == CursorLockMode.Locked)
             {
-                hasCalibratedInitialPose = true;
-                Recenter();
+                Cursor.visible = false;
             }
-
-            if (hasValidData)
-            {
-                Quaternion rawGyro = new Quaternion(deviceAttitude.x, deviceAttitude.y, -deviceAttitude.z, -deviceAttitude.w);
-                Quaternion landscapeRot = Quaternion.Euler(90f, 0f, landscapeZOffset);
-                Quaternion orientedGyro = landscapeRot * rawGyro;
-                Quaternion calibratedGyro = gyroCalibrationOffset * orientedGyro;
-
-                if (Mathf.Abs(gyroSensitivity - 1.0f) > 0.01f)
-                {
-                    calibratedGyro = Quaternion.SlerpUnclamped(Quaternion.identity, calibratedGyro, gyroSensitivity);
-                }
-
-                gyroContainer.transform.localRotation = calibratedGyro;
-            }
+            return;
         }
 
-        if (Time.timeScale == 0f) return;
-
-        // 2. VR 轉頭快捷輔助：按下右蘑菇頭 (R3) 立即一鍵回正視角
-        if (allowRightStickPressRecenter && Gamepad.current != null && Gamepad.current.rightStickButton.wasPressedThisFrame)
-        {
-            Recenter();
-        }
-
-        // 3. 讀取右蘑菇頭與全域鍵盤方向鍵輸入，套用死區、非線性微調曲線與阻尼平滑
-        Vector2 rawStick = ReadCombinedFineTuneInput();
-        Vector2 curvedStick = ApplyResponseCurve(rawStick);
-
-        Vector2 targetVelocity = curvedStick * currentFineTuneSpeed;
-        if (stickSmoothTime > 0.001f)
-        {
-            smoothedStickVelocity = Vector2.SmoothDamp(
-                smoothedStickVelocity,
-                targetVelocity,
-                ref stickSmoothVelRef,
-                stickSmoothTime
-            );
-        }
-        else
-        {
-            smoothedStickVelocity = targetVelocity;
-        }
-
-        if (smoothedStickVelocity.sqrMagnitude > 0.0001f)
-        {
-            ApplyInputDelta(
-                smoothedStickVelocity.x * Time.deltaTime,
-                smoothedStickVelocity.y * Time.deltaTime
-            );
-        }
-
-        // 4. 處理觸控滑動（僅在勾選觸屏模式時啟用）
-        if (isTouchEnabled)
-        {
-            HandleDirectTouch();
-        }
-
-        // 5. 套用水平與俯仰轉向（同步帶動雙眼與 VR 世界畫布）
-        yawContainer.transform.localRotation = Quaternion.Euler(0f, joystickYaw, 0f);
-        pitchContainer.transform.localRotation = Quaternion.Euler(joystickPitch, 0f, 0f);
-    }
-
-    private Vector2 ReadCombinedFineTuneInput()
-    {
-        Vector2 stickInput = Vector2.zero;
+        // 3. 處理右搖桿與鍵盤方向鍵微調
+        Vector2 finalInput = Vector2.zero;
         if (fineTuneAction != null && fineTuneAction.action != null)
         {
-            if (!fineTuneAction.action.enabled) fineTuneAction.action.Enable();
-            stickInput = fineTuneAction.action.ReadValue<Vector2>();
+            finalInput = fineTuneAction.action.ReadValue<Vector2>();
         }
 
-        if (stickInput.sqrMagnitude < 0.001f && Gamepad.current != null)
+        if (finalInput.sqrMagnitude > 0.01f)
         {
-            stickInput = Gamepad.current.rightStick.ReadValue();
+            ApplyInputDelta(
+                finalInput.x * currentFineTuneSpeed * Time.deltaTime,
+                finalInput.y * currentFineTuneSpeed * Time.deltaTime
+            );
         }
 
-        // 全域保留鍵盤方向鍵轉動視角（不受除錯開關限制）
-        Vector2 keyInput = Vector2.zero;
-        if (Keyboard.current != null)
+        // 4. 依目前操作模式處理觸屏或電腦滑鼠轉頭
+        if (isTouchEnabled)
         {
-            if (Keyboard.current.upArrowKey.isPressed) keyInput.y += 1f;
-            if (Keyboard.current.downArrowKey.isPressed) keyInput.y -= 1f;
-            if (Keyboard.current.leftArrowKey.isPressed) keyInput.x -= 1f;
-            if (Keyboard.current.rightArrowKey.isPressed) keyInput.x += 1f;
+            UnlockCursor();
+            HandleDirectTouch();
+        }
+        else if (!isVRMode)
+        {
+            HandlePCMouseLook();
         }
 
-        return Vector2.ClampMagnitude(stickInput + keyInput, 1f);
+        // 5. 將累積角度輸出至 CameraPivot
+        cameraPivot.localRotation = Quaternion.Euler(joystickPitch, joystickYaw, 0f);
     }
 
-    /// <summary>
-    /// 死區過濾 ＋ 指數微調曲線：輕推搖桿時速度極細膩，方便在 VR 中將準心對準小型物件
-    /// </summary>
-    private Vector2 ApplyResponseCurve(Vector2 input)
+    private void HandlePCMouseLook()
     {
-        float mag = input.magnitude;
-        if (mag <= stickDeadzone)
-            return Vector2.zero;
+        if (Mouse.current == null) return;
 
-        float normalizedMag = Mathf.Clamp01((mag - stickDeadzone) / (1f - stickDeadzone));
-        float curvedMag = Mathf.Pow(normalizedMag, stickResponseExponent);
-        return (input / mag) * curvedMag;
+        if (Cursor.lockState != CursorLockMode.Locked)
+        {
+            if (Mouse.current.leftButton.wasPressedThisFrame)
+            {
+                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                    return;
+
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                cursorLockedFrame = Time.frameCount;
+                JustLockedCursorThisFrame = true;
+            }
+            return;
+        }
+
+        Vector2 mouseDelta = Mouse.current.delta.ReadValue();
+        if (mouseDelta.sqrMagnitude > 0.0001f)
+        {
+            ApplyInputDelta(mouseDelta.x * currentMouseSensitivity, mouseDelta.y * currentMouseSensitivity);
+        }
+    }
+
+    private void UnlockCursor()
+    {
+        if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
     }
 
     private void HandleDirectTouch()
     {
         if (Touchscreen.current != null && Touchscreen.current.touches.Count > 0)
         {
-            for (int i = 0; i < Touchscreen.current.touches.Count; i++)
+            var touch = Touchscreen.current.touches[0];
+
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touch.touchId.ReadValue()))
+                return;
+
+            if (touch.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
             {
-                var touch = Touchscreen.current.touches[i];
-                if (!touch.press.isPressed) continue;
-
-                int touchId = touch.touchId.ReadValue();
-                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(touchId))
-                    continue;
-
-                Vector2 startPos = touch.startPosition.ReadValue();
-                if (startPos.x < Screen.width * 0.45f)
-                    continue;
-
-                if (touch.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
-                {
-                    Vector2 delta = touch.delta.ReadValue();
-                    ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
-                }
-                break;
+                Vector2 delta = touch.delta.ReadValue();
+                ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
             }
         }
         else if (Mouse.current != null && Mouse.current.leftButton.isPressed)
@@ -340,20 +245,27 @@ public class MagicWindowCamera : MonoBehaviour
     {
         joystickYaw = 0f;
         joystickPitch = 0f;
-        smoothedStickVelocity = Vector2.zero;
-        stickSmoothVelRef = Vector2.zero;
 
-        if (AttitudeSensor.current != null)
+        if (cameraPivot != null)
         {
-            Quaternion deviceAttitude = AttitudeSensor.current.attitude.ReadValue();
-            if (Mathf.Abs(deviceAttitude.x) + Mathf.Abs(deviceAttitude.y) + Mathf.Abs(deviceAttitude.z) > 0.001f)
-            {
-                Quaternion rawGyro = new Quaternion(deviceAttitude.x, deviceAttitude.y, -deviceAttitude.z, -deviceAttitude.w);
-                Quaternion landscapeRot = Quaternion.Euler(90f, 0f, landscapeZOffset);
-                Quaternion orientedGyro = landscapeRot * rawGyro;
+            cameraPivot.localRotation = Quaternion.identity;
+        }
 
-                gyroCalibrationOffset = Quaternion.Inverse(orientedGyro);
+        if (isVRMode)
+        {
+            xrInputSubsystems.Clear();
+            SubsystemManager.GetSubsystems(xrInputSubsystems);
+            for (int i = 0; i < xrInputSubsystems.Count; i++)
+            {
+                if (xrInputSubsystems[i].running)
+                {
+                    xrInputSubsystems[i].TryRecenter();
+                }
             }
+        }
+        else
+        {
+            transform.localRotation = Quaternion.identity;
         }
     }
 }

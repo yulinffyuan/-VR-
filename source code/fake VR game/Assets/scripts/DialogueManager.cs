@@ -48,6 +48,12 @@ public class DialogueManager : MonoBehaviour
 
     public static bool IsDialogueOpen => Instance != null && Instance.isOpen;
 
+    /// <summary>
+    /// 供 GazeInteractor 與觸發器檢查：對話未開啟，且距離上次關閉對話已超過冷卻時間（防止結束對話按鍵誤觸重開）
+    /// </summary>
+    public static bool CanStartNewDialogue =>
+        Instance == null || (!Instance.isOpen && (Time.unscaledTime - Instance.lastDialogueClosedTime >= Instance.retriggerCooldownSeconds));
+
     [Header("對話框 UI 參考")]
     public CanvasGroup dialogueCanvasGroup;
     public GameObject speakerBadgeObj;
@@ -62,9 +68,15 @@ public class DialogueManager : MonoBehaviour
     [Tooltip("當單句台詞與 DialogueTrigger 皆設為 FollowNPCSetting 時的預設行為（建議維持 FollowNPCSetting）")]
     public DialogueFacePlayerMode defaultFacePlayerMode = DialogueFacePlayerMode.FollowNPCSetting;
 
-    [Header("打字機與動畫設定")]
+    [Header("打字機與防誤觸冷卻設定")]
     public float typingInterval = 0.035f;
     public float panelFadeSpeed = 14f;
+    [Tooltip("對話結束關閉後，需間隔幾秒才允許再次觸發新對話（防止按同一顆互動鍵結束時又立刻重開對話）")]
+    [Range(0.1f, 1.5f)]
+    public float retriggerCooldownSeconds = 0.35f;
+    [Tooltip("對話剛開啟後的輸入保護秒數（防止按互動鍵開啟對話時瞬間跳過第一句）")]
+    [Range(0.05f, 0.8f)]
+    public float openInputCooldownSeconds = 0.20f;
 
     [Header("輸入綁定（選填，未綁定亦會自動偵測手把 A 鍵與點擊）")]
     public InputActionReference advanceDialogueAction;
@@ -80,7 +92,9 @@ public class DialogueManager : MonoBehaviour
     private bool isOpen = false;
     private bool isTyping = false;
     private string currentFullText = string.Empty;
-    private int ignoreInputUntilFrame = -1;
+    private float dialogueOpenedTime = -999f;
+    private float lastDialogueClosedTime = -999f;
+    private int lastAdvancedFrame = -1;
 
     void Awake()
     {
@@ -130,7 +144,7 @@ public class DialogueManager : MonoBehaviour
     private void OnPanelClicked()
     {
         if (!isOpen || Time.timeScale == 0f) return;
-        if (Time.frameCount <= ignoreInputUntilFrame) return;
+        if (Time.unscaledTime - dialogueOpenedTime < openInputCooldownSeconds) return;
 
         AdvanceDialogue();
     }
@@ -160,7 +174,7 @@ public class DialogueManager : MonoBehaviour
         }
 
         if (!isOpen || Time.timeScale == 0f) return;
-        if (Time.frameCount <= ignoreInputUntilFrame) return;
+        if (Time.unscaledTime - dialogueOpenedTime < openInputCooldownSeconds) return;
 
         UpdateContinueHintVisual();
         HandleAdvanceInput();
@@ -170,8 +184,11 @@ public class DialogueManager : MonoBehaviour
     {
         if (continueHintText == null) return;
 
-        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
-        string keyLabel = (Gamepad.current != null) ? "A" : (isDebug ? "E / 點擊" : "A / 點擊");
+        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        string keyLabel = (Gamepad.current != null || isVR)
+            ? "A"
+            : (isTouch ? "點擊" : "E / 左鍵");
 
         if (isTyping)
         {
@@ -189,7 +206,6 @@ public class DialogueManager : MonoBehaviour
     private void HandleAdvanceInput()
     {
         bool pressed = false;
-        bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
         if (advanceDialogueAction != null && advanceDialogueAction.action.WasPressedThisFrame())
         {
@@ -199,19 +215,15 @@ public class DialogueManager : MonoBehaviour
         {
             pressed = true;
         }
-#if UNITY_EDITOR
         else if (Keyboard.current != null &&
                  (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
         {
             pressed = true;
         }
-#else
-        else if (isDebug && Keyboard.current != null &&
-                 (Keyboard.current.eKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
+        else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             pressed = true;
         }
-#endif
 
         if (pressed)
         {
@@ -219,9 +231,6 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 開始播放一組對話序列（完全相容既有呼叫方式，並支援 NPC 行為與被害妄想症替換）
-    /// </summary>
     public void StartDialogue(
         List<DialogueLine> lines,
         Action onComplete = null,
@@ -274,7 +283,7 @@ public class DialogueManager : MonoBehaviour
             : defaultFacePlayerMode;
 
         isOpen = true;
-        ignoreInputUntilFrame = Time.frameCount + 1;
+        dialogueOpenedTime = Time.unscaledTime;
 
         SetTouchUIVisible(false);
 
@@ -287,6 +296,10 @@ public class DialogueManager : MonoBehaviour
     public void AdvanceDialogue()
     {
         if (!isOpen) return;
+
+        // 防止同一幀內 Mouse.leftButton 與對話框 Button.onClick 同時觸發導致連續跳過兩句
+        if (Time.frameCount == lastAdvancedFrame) return;
+        lastAdvancedFrame = Time.frameCount;
 
         if (isTyping)
         {
@@ -323,13 +336,11 @@ public class DialogueManager : MonoBehaviour
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
         if (speakerNameText != null && hasSpeaker) speakerNameText.text = line.speakerName;
 
-        // 播放 NPC 對應語音（並套用當前視知覺音效濾波）
         if (PerceptualAudioManager.Instance != null)
         {
             PerceptualAudioManager.Instance.PlayNpcVoice(line.voiceClip);
         }
 
-        // 解析此句台詞的最終面向規則：單句設定 > 整段對話設定 > NPC 自身設定
         DialogueFacePlayerMode resolvedFaceMode = (line.facePlayerMode != DialogueFacePlayerMode.FollowNPCSetting)
             ? line.facePlayerMode
             : activeDialogueFaceMode;
@@ -372,6 +383,7 @@ public class DialogueManager : MonoBehaviour
         if (typingCoroutine != null) StopCoroutine(typingCoroutine);
         isTyping = false;
         isOpen = false;
+        lastDialogueClosedTime = Time.unscaledTime;
 
         if (PerceptualAudioManager.Instance != null)
         {
@@ -391,7 +403,7 @@ public class DialogueManager : MonoBehaviour
         }
         activeDialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting;
 
-        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
+        bool isTouchEnabled = PlayerPrefs.GetInt("TouchEnabled", 0) == 1;
         SetTouchUIVisible(isTouchEnabled);
 
         onLineStartedCallback = null;

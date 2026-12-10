@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
 using TMPro;
 
 public class GazeInteractor : MonoBehaviour
@@ -27,12 +28,12 @@ public class GazeInteractor : MonoBehaviour
     [Tooltip("準心旁的互動提示面板（需掛有 CanvasGroup）")]
     public CanvasGroup promptCanvasGroup;
     public TextMeshProUGUI promptActionText;
-    [Tooltip("顯示按鍵指引的文字（請拖入 InteractionPrompt/Image/Text (TMP)）")]
+    [Tooltip("顯示按鍵指引的文字（電腦模式顯示 E / 左鍵；VR 或觸屏模式顯示 A）")]
     public TextMeshProUGUI keyIconText;
 
     [Header("各平台按鍵提示字元設定")]
     [Tooltip("電腦模式（VR 與觸屏皆關閉）時顯示的按鍵提示")]
-    public string pcKeyPrompt = "E";
+    public string pcKeyPrompt = "E / 左鍵";
     [Tooltip("VR 模式或觸屏模式開啟時顯示的按鍵提示")]
     public string vrOrTouchKeyPrompt = "A";
 
@@ -42,7 +43,6 @@ public class GazeInteractor : MonoBehaviour
     private InteractableObject currentTarget;
     private bool isVRMode;
     private bool isTouchEnabled;
-    private string lastDisplayedKey = string.Empty;
 
     void Start()
     {
@@ -50,25 +50,10 @@ public class GazeInteractor : MonoBehaviour
 
         if (promptCanvasGroup != null)
         {
-            // 保底自動尋找：若尚未手動拖入 Key Icon Text，自動抓取 InteractionPrompt 底下非 ActionPrompt 的 TMP 文字
-            if (keyIconText == null)
-            {
-                TextMeshProUGUI[] childTexts = promptCanvasGroup.GetComponentsInChildren<TextMeshProUGUI>(true);
-                for (int i = 0; i < childTexts.Length; i++)
-                {
-                    if (childTexts[i] != null && childTexts[i] != promptActionText)
-                    {
-                        keyIconText = childTexts[i];
-                        break;
-                    }
-                }
-            }
-
             promptCanvasGroup.alpha = 0f;
             promptCanvasGroup.blocksRaycasts = false;
             promptCanvasGroup.interactable = false;
 
-            // 確保觸屏或滑鼠點擊 InteractionPrompt 互動鈕都能觸發互動
             Button promptBtn = promptCanvasGroup.GetComponent<Button>();
             if (promptBtn == null)
             {
@@ -101,8 +86,10 @@ public class GazeInteractor : MonoBehaviour
     void Update()
     {
         bool isDialogueOpen = DialogueManager.IsDialogueOpen;
+        bool inDialogueCooldown = !DialogueManager.CanStartNewDialogue;
 
-        if (Time.timeScale == 0f || isDialogueOpen)
+        // 暫停、對話開啟中、或剛結束對話的冷卻期間內，不允許再次觸發互動
+        if (Time.timeScale == 0f || isDialogueOpen || inDialogueCooldown)
         {
             currentTarget = null;
             UpdatePromptVisuals(false, isDialogueOpen);
@@ -163,14 +150,7 @@ public class GazeInteractor : MonoBehaviour
 
                 if (keyIconText != null)
                 {
-                    string targetKey = (isVRMode || isTouchEnabled) ? vrOrTouchKeyPrompt : pcKeyPrompt;
-                    if (lastDisplayedKey != targetKey)
-                    {
-                        lastDisplayedKey = targetKey;
-                        keyIconText.text = targetKey;
-                        keyIconText.UpdateMeshPadding();
-                        keyIconText.ForceMeshUpdate(true, true);
-                    }
+                    keyIconText.text = (isVRMode || isTouchEnabled) ? vrOrTouchKeyPrompt : pcKeyPrompt;
                 }
             }
         }
@@ -178,21 +158,37 @@ public class GazeInteractor : MonoBehaviour
 
     private void HandleInteractInput()
     {
-        if (currentTarget == null) return;
+        if (currentTarget == null || !DialogueManager.CanStartNewDialogue) return;
 
         bool triggered = false;
 
+        // 1. Input System 綁定的 Interact Action
         if (interactAction != null && interactAction.action != null && interactAction.action.WasPressedThisFrame())
         {
             triggered = true;
         }
+        // 2. 實體藍牙手把 A 鍵
         else if (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame)
         {
             triggered = true;
         }
+        // 3. 電腦鍵盤 E 鍵
         else if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
         {
             triggered = true;
+        }
+        // 4. 電腦模式（非 VR 且非觸屏）滑鼠左鍵直接點擊互動
+        else if (!isVRMode && !isTouchEnabled && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            if (!MagicWindowCamera.JustLockedCursorThisFrame)
+            {
+                if (Cursor.lockState == CursorLockMode.Locked ||
+                    EventSystem.current == null ||
+                    !EventSystem.current.IsPointerOverGameObject())
+                {
+                    triggered = true;
+                }
+            }
         }
 
         if (triggered)
@@ -203,6 +199,8 @@ public class GazeInteractor : MonoBehaviour
 
     public void TriggerCurrentInteraction()
     {
+        if (!DialogueManager.CanStartNewDialogue) return;
+
         if (currentTarget != null && currentTarget.isInteractable)
         {
             currentTarget.TriggerInteract();

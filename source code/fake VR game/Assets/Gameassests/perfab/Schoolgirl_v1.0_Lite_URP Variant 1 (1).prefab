@@ -3238,7 +3238,7 @@ Animator:
   m_Controller: {fileID: 9100000, guid: 65352ee91363b1e4a8b48c9a130ad110, type: 2}
   m_CullingMode: 1
   m_UpdateMode: 0
-  m_ApplyRootMotion: 1
+  m_ApplyRootMotion: 0
   m_LinearVelocityBlending: 0
   m_StabilizeFeet: 0
   m_AnimatePhysics: 0
@@ -3289,14 +3289,25 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 78167ffed4a02ea4f892644dc691e424, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DialogueTrigger
+  dialogueFacePlayerMode: 0
+  defaultRequireSpecificStep: 0
+  defaultRequiredStepIndex: 0
+  defaultNotReadyLines: []
   defaultDialogueLines:
-  - speakerName: "\u6234\u773C\u93E1\u7684\u5973\u5B69"
+  - speakerName: "\u53EF\u7591\u7684\u5973\u5B69"
     content: "\u662F\u5440\u662F\u5440\r\n\u6211\u807D\u8AAA\u9084\u662F\u500B\u525B\u5B78\u5EFA\u7BC9\u4E09\u500B\u6708\u7684\u4EBA\u5EFA\u7684"
+    voiceClip: {fileID: 0}
+    paranoidContent: "\u4F60\u7121\u8DEF\u53EF\u8D70\r\n\u7121\u8655\u53EF\u9003"
+    facePlayerMode: 0
     talkAnimIndex: 0
     animTrigger: 
+  defaultTaskAction: 0
+  defaultSpecificStepIndex: 0
+  defaultOnlyCompleteOnce: 1
   dialogueStages: []
   autoAdvanceStageOnFinish: 0
   defectDialogueOverrides: []
+  invokeGeneralEventOnlyWhenReady: 1
   onDialogueFinished:
     m_PersistentCalls:
       m_Calls: []
