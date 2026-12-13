@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: ForwardPerspectiveFlowRoom
+  m_Shader: {fileID: 4800000, guid: 4ef3b394272e4c28a70cb500c6ab99f1, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 1
+  m_CustomRenderQueue: -1
+  stringTagMap:
+    RenderType: Opaque
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _FlowRange: 6
+    - _FlowSpeed: 0.54
+    - _GuideStrength: 0
+    - _OriginRadius: 1.49
+    - _RandomSeed: 12.3
+    - _RayCount: 23.6
+    - _RayWidth: 0.005
+    - _RoomRadius: 1.98
+    - _StarCoreSize: 0.001
+    - _StarTrailLength: 3
+    - _StarTrailWidth: 0.014
+    - _StarsPerDirection: 5.28
+    m_Colors:
+    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _FlowColor: {r: 0, g: 0, b: 0, a: 1}
+    - _GuideColor: {r: 0.78, g: 0.78, b: 0.78, a: 1}
+    - _VanishingPoint: {r: -10.7, g: 7.34, b: 1.76, a: 4.39}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

@@ -6,6 +6,9 @@ using UnityEngine.InputSystem;
 public class VisualEffectManager : MonoBehaviour
 {
     public static bool IsParanoidGlobalActive { get; private set; } = false;
+    public static bool IsPsychosisGlobalActive { get; private set; } = false;
+
+    public const int PsychosisDefectId = 10;
 
     [Header("Volume 參考")]
     public Volume colorBlindVolume;
@@ -17,6 +20,12 @@ public class VisualEffectManager : MonoBehaviour
     public Volume macularVolume;
     [Tooltip("被害妄想症 Volume（請掛載 Vignette 四周變暗 + Color Adjustments 飽和度降低）")]
     public Volume paranoidVolume;
+
+    [Header("思覺失調模式")]
+    [Tooltip("SelectedDefect = 10 時啟用。請將新模式的管理腳本拖入這些欄位。")]
+    [SerializeField] private HallucinationDirector hallucinationDirector;
+    [SerializeField] private PsychosisWhisperDirector psychosisWhisperDirector;
+    [SerializeField] private BurstEventManager burstEventManager;
 
     [Header("3D 遮罩與相機參考")]
     public GameObject migraineMaskObject;
@@ -74,6 +83,9 @@ public class VisualEffectManager : MonoBehaviour
     private bool isAkinetopsiaActive = false;
     private bool isMacularActive = false;
     private bool isParanoidActive = false;
+    private bool isPsychosisActive = false;
+    private bool psychosisComponentsActive;
+    private bool psychosisComponentsInitialized;
 
     private float ketamineWeight = 0f;
     private float akinetopsiaWeight = 0f;
@@ -120,6 +132,9 @@ public class VisualEffectManager : MonoBehaviour
         AkinetopsiaRenderFeature.isGlobalActive = false;
         AkinetopsiaRenderFeature.effectIntensity = 0f;
         IsParanoidGlobalActive = false;
+        IsPsychosisGlobalActive = false;
+
+        ResolvePsychosisComponents();
 
         int selectedDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
         Debug.Log("遊戲開始，載入障礙模式：" + selectedDefect);
@@ -146,12 +161,20 @@ public class VisualEffectManager : MonoBehaviour
                 if (paranoidVolume != null) paranoidVolume.weight = 1f;
                 ApplyParanoidOverridesImmediate();
                 break;
+            case PsychosisDefectId:
+                isPsychosisActive = true;
+                IsPsychosisGlobalActive = true;
+                break;
         }
+
+        ApplyPsychosisModeState(isPsychosisActive);
     }
 
     void OnDisable()
     {
         IsParanoidGlobalActive = false;
+        IsPsychosisGlobalActive = false;
+        ApplyPsychosisModeState(false);
         AkinetopsiaRenderFeature.isGlobalActive = false;
         AkinetopsiaRenderFeature.effectIntensity = 0f;
         VisualAfterimageRenderFeature.isGlobalActive = false;
@@ -161,6 +184,8 @@ public class VisualEffectManager : MonoBehaviour
     void Update()
     {
         IsParanoidGlobalActive = isParanoidActive;
+        IsPsychosisGlobalActive = isPsychosisActive;
+        ApplyPsychosisModeState(isPsychosisActive);
 
         UpdateVolumeWeight(colorBlindVolume, isColorBlindActive);
         UpdateVolumeWeight(myopiaVolume, isMyopiaActive);
@@ -173,6 +198,8 @@ public class VisualEffectManager : MonoBehaviour
         {
             if (isParanoidActive)
                 PerceptualAudioManager.Instance.SetDefectId(9);
+            else if (isPsychosisActive)
+                PerceptualAudioManager.Instance.SetDefectId(PsychosisDefectId);
             else if (isKetamineActive)
                 PerceptualAudioManager.Instance.SetDefectId(4);
             else if (isShroomsActive)
@@ -300,6 +327,28 @@ public class VisualEffectManager : MonoBehaviour
         ApplyParanoidOverridesImmediate();
     }
 
+    private void ResolvePsychosisComponents()
+    {
+        if (hallucinationDirector == null)
+            hallucinationDirector = FindFirstObjectByType<HallucinationDirector>(FindObjectsInactive.Include);
+        if (psychosisWhisperDirector == null)
+            psychosisWhisperDirector = FindFirstObjectByType<PsychosisWhisperDirector>(FindObjectsInactive.Include);
+        if (burstEventManager == null)
+            burstEventManager = FindFirstObjectByType<BurstEventManager>(FindObjectsInactive.Include);
+    }
+
+    private void ApplyPsychosisModeState(bool active)
+    {
+        if (psychosisComponentsInitialized && psychosisComponentsActive == active) return;
+        psychosisComponentsActive = active;
+        psychosisComponentsInitialized = true;
+        ResolvePsychosisComponents();
+
+        if (hallucinationDirector != null) hallucinationDirector.SetModeActive(active);
+        if (psychosisWhisperDirector != null) psychosisWhisperDirector.SetModeActive(active);
+        if (burstEventManager != null) burstEventManager.SetModeActive(active);
+    }
+
     private void ApplyParanoidOverridesImmediate()
     {
         if (paranoidVignetteComp != null)
@@ -333,6 +382,7 @@ public class VisualEffectManager : MonoBehaviour
     public void ToggleAkinetopsia() => isAkinetopsiaActive = !isAkinetopsiaActive;
     public void ToggleMacularDegeneration() => isMacularActive = !isMacularActive;
     public void ToggleParanoid() => isParanoidActive = !isParanoidActive;
+    public void TogglePsychosis() => isPsychosisActive = !isPsychosisActive;
 
     public void ToggleMigraineAura()
     {
@@ -351,7 +401,10 @@ public class VisualEffectManager : MonoBehaviour
         isAkinetopsiaActive = false;
         isMacularActive = false;
         isParanoidActive = false;
+        isPsychosisActive = false;
         IsParanoidGlobalActive = false;
+        IsPsychosisGlobalActive = false;
+        ApplyPsychosisModeState(false);
         ketamineWeight = 0f;
         akinetopsiaWeight = 0f;
         macularWeight = 0f;

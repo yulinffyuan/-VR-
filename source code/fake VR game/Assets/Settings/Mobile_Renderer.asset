@@ -59,12 +59,10 @@ MonoBehaviour:
     probeSamplingDebugTexture: {fileID: 0}
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
-  - {fileID: 5777816703874603681}
   - {fileID: 4366547845352484365}
   - {fileID: 6912410996160907774}
-  - {fileID: -5097779653271960328}
   - {fileID: -3288755822441523739}
-  m_RendererFeatureMap: a19ac313aeed2e500d6efb602118993cfec9ac6f2dd1ed5ff8c4821f6a0c41b9e515600a01fe5bd2l
+  m_RendererFeatureMap: 0d6efb602118993cfec9ac6f2dd1ed5fe515600a01fe5bd2l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
