@@ -193,9 +193,17 @@ public class TaskManager : MonoBehaviour
         return activeProfile.steps[currentStepIndex];
     }
 
+    internal const string CompletionHint = "你已完成此視知覺體驗目標！可繼續在館內自由觀察，或按 Start 鍵切換其他體驗。";
+
     public void RefreshTaskUI()
     {
         if (activeProfile == null) return;
+
+        if (panelCanvasGroup != null && panelCanvasGroup.TryGetComponent(out TaskGuideView guide) && guide.enabled)
+        {
+            guide.Refresh(this, activeProfile, currentStepIndex, isTaskCompleted);
+            return;
+        }
 
         if (modeTagText != null)
             modeTagText.text = $"【體驗模式：{activeProfile.modeDisplayName}】";
@@ -243,7 +251,7 @@ public class TaskManager : MonoBehaviour
         {
             if (isTaskCompleted)
             {
-                taskHintText.text = "你已完成此視知覺體驗目標！可繼續在館內自由觀察，或按 Start 鍵切換其他體驗。";
+                taskHintText.text = CompletionHint;
             }
             else
             {

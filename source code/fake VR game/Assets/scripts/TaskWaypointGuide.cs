@@ -342,7 +342,7 @@ public class TaskWaypointGuide : MonoBehaviour
             }
         }
 
-        slot.rect.anchoredPosition = projectedCanvasPos;
+        PlaceMarker(slot, projectedCanvasPos, isOffScreen);
 
         Vector3 lp = slot.rect.localPosition;
         slot.rect.localPosition = new Vector3(lp.x, lp.y, -2f);
@@ -359,10 +359,12 @@ public class TaskWaypointGuide : MonoBehaviour
             screenPos.y = Screen.height - screenPos.y;
         }
 
-        float minX = screenEdgeMargin;
-        float maxX = Screen.width - screenEdgeMargin;
-        float minY = screenEdgeMargin;
-        float maxY = Screen.height - screenEdgeMargin;
+        // 平面模式先把 Canvas 留白換成螢幕像素，讓距離標籤在高解析度也能完整顯示。
+        float margin = screenEdgeMargin * parentCanvas.scaleFactor;
+        float minX = margin;
+        float maxX = Screen.width - margin;
+        float minY = margin;
+        float maxY = Screen.height - margin;
 
         bool isOffScreen = isBehindCamera
                            || screenPos.x < minX || screenPos.x > maxX
@@ -402,8 +404,31 @@ public class TaskWaypointGuide : MonoBehaviour
 
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, clampedScreenPos, null, out Vector2 localPoint))
         {
-            slot.rect.anchoredPosition = localPoint;
+            PlaceMarker(slot, localPoint, isOffScreen);
         }
+    }
+
+    private void PlaceMarker(MarkerSlot slot, Vector2 point, bool isOffScreen)
+    {
+        // 任務卡與標記共用 Canvas。依卡片換行後的實際大小與 VR 縮放避開文字。
+        var tasks = TaskManager.Instance;
+        var panel = tasks != null ? tasks.panelCanvasGroup : null;
+        if (panel != null && panel.isActiveAndEnabled && panel.alpha > 0f &&
+            panel.transform is RectTransform card && card.parent == canvasRect)
+        {
+            Vector2 origin = card.localPosition;
+            Vector2 min = origin + Vector2.Scale(card.rect.min, card.localScale);
+            Vector2 max = origin + Vector2.Scale(card.rect.max, card.localScale);
+            float gap = screenEdgeMargin;
+            if (point.x > min.x - gap && point.x < max.x + gap &&
+                point.y > min.y - gap && point.y < max.y + gap)
+            {
+                point.x = max.x + gap;
+                if (!isOffScreen && slot.arrow != null)
+                    slot.arrow.localRotation = Quaternion.Euler(0f, 0f, -90f);
+            }
+        }
+        slot.rect.anchoredPosition = point;
     }
 
     // --- 外部隨時開關與動態指定接口 ---

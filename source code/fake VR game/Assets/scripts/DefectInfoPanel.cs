@@ -67,6 +67,19 @@ public class DefectInfoPanel : MonoBehaviour
     public TextMeshProUGUI descriptionText;
     public TextMeshProUGUI tipsText;
 
+    [Header("模式選單外觀")]
+    [SerializeField] private RectTransform selectionArrow;
+    [SerializeField] private Color focusBackground = new Color32(144, 227, 215, 255);
+    [SerializeField] private Color focusText = new Color32(16, 41, 59, 255);
+    [SerializeField] private bool formatBilingualTitle;
+    [SerializeField] private Color englishTitleColor = new Color32(135, 84, 56, 255);
+    [SerializeField] private Button closeButton;
+
+    private Image focusedImage;
+    private TextMeshProUGUI focusedLabel;
+    private Color originalBackground;
+    private Color originalText;
+
     [Header("多媒體展示設定")]
     [Tooltip("若有舊版單一 MediaContainer 可拖入，啟動時會自動隱藏改由多媒體清單接管")]
     public GameObject legacyMediaContainer;
@@ -143,6 +156,9 @@ public class DefectInfoPanel : MonoBehaviour
         ForceWrap(descriptionText);
         ForceWrap(tipsText);
 
+        if (closeButton != null) closeButton.onClick.AddListener(HideInfo);
+        if (formatBilingualTitle && titleText != null) titleText.textWrappingMode = TextWrappingModes.NoWrap;
+
         canvasGroup.alpha = 0f;
         canvasGroup.blocksRaycasts = false;
         canvasGroup.interactable = false;
@@ -150,6 +166,8 @@ public class DefectInfoPanel : MonoBehaviour
 
     void OnDestroy()
     {
+        if (closeButton != null) closeButton.onClick.RemoveListener(HideInfo);
+
         for (int i = 0; i < mediaPool.Count; i++)
         {
             if (mediaPool[i].renderTexture != null)
@@ -162,6 +180,10 @@ public class DefectInfoPanel : MonoBehaviour
 
     void Update()
     {
+        if (closeButton != null && canvasGroup.alpha > 0f && Keyboard.current != null &&
+            Keyboard.current.escapeKey.wasPressedThisFrame)
+            HideInfo();
+
         if (canvasGroup.alpha < 0.1f || textScrollRect == null) return;
 
         RectTransform content = textScrollRect.content;
@@ -269,6 +291,48 @@ public class DefectInfoPanel : MonoBehaviour
         tmp.richText = true;
     }
 
+    // 共用同一支箭頭，讓選取提示跟隨浮窗的來源，無須更動 Button 的選取或點擊事件。
+    private void HighlightSource(RectTransform target)
+    {
+        if (selectionArrow == null || (focusedImage != null && focusedImage.transform == target)) return;
+        if (focusedImage != null) focusedImage.color = originalBackground;
+        if (focusedLabel != null) focusedLabel.color = originalText;
+
+        focusedImage = target.GetComponent<Image>();
+        focusedLabel = target.GetComponentInChildren<TextMeshProUGUI>();
+        if (focusedImage != null)
+        {
+            originalBackground = focusedImage.color;
+            focusedImage.color = focusBackground;
+        }
+        if (focusedLabel != null)
+        {
+            originalText = focusedLabel.color;
+            focusedLabel.color = focusText;
+        }
+        selectionArrow.SetParent(target, false);
+        selectionArrow.gameObject.SetActive(true);
+    }
+
+    private string FormatTitle(string title)
+    {
+        if (!formatBilingualTitle || string.IsNullOrEmpty(title)) return title;
+        int split = title.LastIndexOf(" (", System.StringComparison.Ordinal);
+        if (split <= 0 || !title.EndsWith(")")) return title;
+
+        string english = title.Substring(split + 2, title.Length - split - 3);
+        string hex = ColorUtility.ToHtmlStringRGB(englishTitleColor);
+        return $"<b>{title.Substring(0, split)}</b>  <size=70%><i><color=#{hex}>{english}</color></i></size>";
+    }
+
+    private void HideInfo()
+    {
+        if (animCoroutine != null) StopCoroutine(animCoroutine);
+        canvasGroup.alpha = 0f;
+        canvasGroup.blocksRaycasts = false;
+        canvasGroup.interactable = false;
+    }
+
     public void ShowInfo(DefectInfoData data, RectTransform targetButton)
     {
         if (data == null || targetButton == null) return;
@@ -276,7 +340,8 @@ public class DefectInfoPanel : MonoBehaviour
         if (parentRect == null) return;
 
         // 1. 填入標題與格式化小標題內文
-        if (titleText != null) titleText.text = data.title;
+        HighlightSource(targetButton);
+        if (titleText != null) titleText.text = FormatTitle(data.title);
         if (subtitleText != null) subtitleText.text = data.subtitle;
         if (descriptionText != null) descriptionText.text = FormatRichSection(data.descriptionHeading, data.description);
         if (tipsText != null) tipsText.text = FormatRichSection(data.tipsHeading, data.experienceTips);
@@ -345,6 +410,9 @@ public class DefectInfoPanel : MonoBehaviour
             textScrollRect.verticalNormalizedPosition = 1f;
         }
 
+        // 選單中只有關閉按鈕接收點擊，避免文字與裝飾擋住原本的選項。
+        canvasGroup.blocksRaycasts = closeButton != null;
+        canvasGroup.interactable = closeButton != null;
         if (animCoroutine != null) StopCoroutine(animCoroutine);
         animCoroutine = StartCoroutine(FadeIn());
         StartCoroutine(ResetScrollTopNextFrame());

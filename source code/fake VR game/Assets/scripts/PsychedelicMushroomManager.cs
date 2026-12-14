@@ -613,7 +613,7 @@ public class PsychedelicMushroomManager : MonoBehaviour
     private void HandleAllMushroomsCollected()
     {
         if (progressPromptText != null)
-            progressPromptText.text = $"✔ 已收集全部蘑菇（{collectedCount} / {totalRequiredCount}）";
+            progressPromptText.text = $"已收集全部蘑菇（{collectedCount} / {totalRequiredCount}）";
 
         if (onAllCollectedDialogue != null && onAllCollectedDialogue.Count > 0)
         {
