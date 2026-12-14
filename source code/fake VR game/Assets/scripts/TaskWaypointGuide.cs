@@ -138,7 +138,7 @@ public class TaskWaypointGuide : MonoBehaviour
             markerPool.Add(cloned);
         }
 
-        bool canShowAny = isGuideMasterEnabled && Time.timeScale > 0f;
+        bool canShowAny = isGuideMasterEnabled && Time.timeScale > 0f && !DialogueManager.IsDialogueOpen;
 
         for (int i = 0; i < markerPool.Count; i++)
         {

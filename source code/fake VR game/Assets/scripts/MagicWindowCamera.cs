@@ -4,6 +4,8 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
 using UnityEngine.XR;
+using EnhancedTouchSupport = UnityEngine.InputSystem.EnhancedTouch.EnhancedTouchSupport;
+using FingerTouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 public class MagicWindowCamera : MonoBehaviour
 {
@@ -31,6 +33,9 @@ public class MagicWindowCamera : MonoBehaviour
     [Tooltip("電腦端滑鼠移動轉動視角的基礎靈敏度")]
     public float mouseLookSensitivity = 0.14f;
     public float touchSensitivity = 0.15f;
+    [Tooltip("拖曳視角的平滑時間（秒）。0 為直接跟手，數值越高越平穩。只影響觸屏模式。")]
+    [Range(0f, 0.06f)]
+    public float touchSmoothingTime = 0.022f;
     [Tooltip("左側保留給移動搖桿的螢幕寬度比例（預設 0.45 = 左半邊 45% 區域專供移動，右側專供轉視角）")]
     [Range(0.2f, 0.6f)]
     public float leftJoystickScreenWidthRatio = 0.45f;
@@ -50,8 +55,13 @@ public class MagicWindowCamera : MonoBehaviour
     private float joystickPitch = 0f;
     private int cursorLockedFrame = -1;
 
-    private int activeLookTouchId = -1;
+    private bool trackingTouches;
+    private double lookTouchStartTime;
     private bool isMouseLookDragging = false;
+    private Vector2 lastDragPosition;
+    private Vector2 pendingLookDegrees;
+    private readonly List<RaycastResult> dragHits = new List<RaycastResult>();
+    private PointerEventData dragPointer;
 
     private Quaternion gyroCalibrationOffset = Quaternion.identity;
     private Quaternion lastAppliedGyroRotation = Quaternion.identity;
@@ -108,6 +118,7 @@ public class MagicWindowCamera : MonoBehaviour
         isVRMode = PlayerPrefs.GetInt("VRMode", 0) == 1;
         isTouchEnabled = !isVRMode && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
 
+        SetTouchTracking(isTouchEnabled && isActiveAndEnabled);
         ResetTouchLookState();
 
         if (isVRMode || isTouchEnabled)
@@ -130,9 +141,23 @@ public class MagicWindowCamera : MonoBehaviour
 
     private void ResetTouchLookState()
     {
-        activeLookTouchId = -1;
         ActiveLookTouchId = -1;
         isMouseLookDragging = false;
+        pendingLookDegrees = Vector2.zero;
+    }
+
+    private void SetTouchTracking(bool enabled)
+    {
+        // EnhancedTouchSupport 有引用計數，僅成對釋放本相機的訂閱。
+        if (trackingTouches == enabled) return;
+        if (enabled) EnhancedTouchSupport.Enable();
+        else EnhancedTouchSupport.Disable();
+        trackingTouches = enabled;
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (!hasFocus) ResetTouchLookState();
     }
 
     private void OnRecenterPerformed(InputAction.CallbackContext ctx)
@@ -142,6 +167,7 @@ public class MagicWindowCamera : MonoBehaviour
 
     void OnEnable()
     {
+        SetTouchTracking(isTouchEnabled);
         if (recenterAction != null && recenterAction.action != null)
         {
             recenterAction.action.Enable();
@@ -165,6 +191,7 @@ public class MagicWindowCamera : MonoBehaviour
             fineTuneAction.action.Disable();
         }
 
+        SetTouchTracking(false);
         ResetTouchLookState();
         UnlockCursor();
     }
@@ -254,10 +281,12 @@ public class MagicWindowCamera : MonoBehaviour
             InputSystem.EnableDevice(AttitudeSensor.current);
         }
 
+#if ENABLE_LEGACY_INPUT_MANAGER
         if (SystemInfo.supportsGyroscope && !UnityEngine.Input.gyro.enabled)
         {
             UnityEngine.Input.gyro.enabled = true;
         }
+#endif
     }
 
     private bool TryReadValidDeviceAttitude(out Quaternion rawAttitude)
@@ -274,6 +303,7 @@ public class MagicWindowCamera : MonoBehaviour
             }
         }
 
+#if ENABLE_LEGACY_INPUT_MANAGER
         if (SystemInfo.supportsGyroscope && UnityEngine.Input.gyro.enabled)
         {
             Quaternion q = UnityEngine.Input.gyro.attitude;
@@ -284,6 +314,7 @@ public class MagicWindowCamera : MonoBehaviour
             }
         }
 
+#endif
         return false;
     }
 
@@ -390,86 +421,101 @@ public class MagicWindowCamera : MonoBehaviour
 
     private void HandleDirectTouch()
     {
-        if (Touchscreen.current != null && Touchscreen.current.touches.Count > 0)
+        ReadDragPosition();
+
+        // 只平滑尚未套用的角度。沒有新取樣時仍可平順補足位移，不對像素差再乘一次幀時間。
+        if (pendingLookDegrees == Vector2.zero) return;
+        float keep = touchSmoothingTime > 0f ? Mathf.Exp(-Time.unscaledDeltaTime / touchSmoothingTime) : 0f;
+        // 快速滑動時限制跟手誤差，停手時不會再多轉一大段。
+        Vector2 remaining = Vector2.ClampMagnitude(pendingLookDegrees * keep, 2f);
+        if (remaining.sqrMagnitude < 0.000004f) remaining = Vector2.zero;
+        Vector2 step = pendingLookDegrees - remaining;
+        pendingLookDegrees = remaining;
+        ApplyInputDelta(step.x, step.y);
+        if (Mathf.Abs(joystickPitch) >= maxPitch) pendingLookDegrees.y = 0f;
+    }
+
+    private void ReadDragPosition()
+    {
+        var touches = FingerTouch.activeTouches;
+        if (ActiveLookTouchId != -1)
         {
-            var touches = Touchscreen.current.touches;
-
-            // 1. 持續追蹤已鎖定的轉視角手指
-            if (activeLookTouchId != -1)
-            {
-                for (int i = 0; i < touches.Count; i++)
-                {
-                    var t = touches[i];
-                    if (t.touchId.ReadValue() != activeLookTouchId) continue;
-
-                    if (t.press.isPressed)
-                    {
-                        if (t.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
-                        {
-                            Vector2 delta = t.delta.ReadValue();
-                            ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
-                        }
-                        return;
-                    }
-                    break;
-                }
-
-                activeLookTouchId = -1;
-                ActiveLookTouchId = -1;
-            }
-
-            // 2. 尋找落在右半邊且未被搖桿認領的新手指
-            float leftZoneBoundaryX = Screen.width * leftJoystickScreenWidthRatio;
+            // 以同一次按下的起始時間區分系統重用的 touchId，避免跨手指跳動。
             for (int i = 0; i < touches.Count; i++)
             {
-                var t = touches[i];
-                if (!t.press.isPressed) continue;
+                var touch = touches[i];
+                if (touch.touchId != ActiveLookTouchId || touch.startTime != lookTouchStartTime) continue;
+                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) break;
 
-                int id = t.touchId.ReadValue();
-                if (id == DynamicVirtualJoystick.ActiveJoystickTouchId)
-                    continue;
+                AccumulateDrag(touch.screenPosition);
+                if (touch.inProgress) return;
 
-                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(id))
-                    continue;
-
-                Vector2 startPos = t.startPosition.ReadValue();
-                if (startPos.x < leftZoneBoundaryX)
-                    continue;
-
-                activeLookTouchId = id;
-                ActiveLookTouchId = id;
-                if (t.phase.ReadValue() == UnityEngine.InputSystem.TouchPhase.Moved)
-                {
-                    Vector2 delta = t.delta.ReadValue();
-                    ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
-                }
-                return;
+                // 放開時可能還有最後一段位移，同一幀也可能有另一根新手指按下。
+                ActiveLookTouchId = -1;
+                break;
             }
+            if (ActiveLookTouchId != -1) ResetTouchLookState();
+        }
 
+        if (touches.Count > 0)
+        {
+            isMouseLookDragging = false;
+            for (int i = 0; i < touches.Count; i++)
+            {
+                var touch = touches[i];
+                if (!touch.began || touch.touchId == DynamicVirtualJoystick.ActiveJoystickTouchId) continue;
+                if (!CanStartLook(touch.startScreenPosition)) continue;
+
+                ActiveLookTouchId = touch.touchId;
+                lookTouchStartTime = touch.startTime;
+                lastDragPosition = touch.startScreenPosition;
+                AccumulateDrag(touch.screenPosition);
+                break;
+            }
             return;
         }
 
-        ResetTouchLookState();
-
-        if (Mouse.current != null)
+        // 觸控裝置有固定數量的輸入槽。沒有實際觸點時，仍允許在編輯器或瀏覽器用滑鼠拖曳。
+        var mouse = Mouse.current;
+        if (mouse == null || !mouse.leftButton.isPressed)
         {
-            if (Mouse.current.leftButton.wasPressedThisFrame)
-            {
-                bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-                bool inLeftZone = Mouse.current.position.ReadValue().x < (Screen.width * leftJoystickScreenWidthRatio);
-                isMouseLookDragging = !overUI && !inLeftZone;
-            }
-
-            if (Mouse.current.leftButton.isPressed && isMouseLookDragging)
-            {
-                Vector2 delta = Mouse.current.delta.ReadValue();
-                ApplyInputDelta(delta.x * currentTouchSensitivity, delta.y * currentTouchSensitivity);
-            }
-            else if (!Mouse.current.leftButton.isPressed)
-            {
-                isMouseLookDragging = false;
-            }
+            isMouseLookDragging = false;
+            return;
         }
+
+        Vector2 position = mouse.position.ReadValue();
+        if (mouse.leftButton.wasPressedThisFrame)
+        {
+            isMouseLookDragging = CanStartLook(position);
+            lastDragPosition = position;
+        }
+        if (isMouseLookDragging) AccumulateDrag(position);
+    }
+
+    private void AccumulateDrag(Vector2 position)
+    {
+        pendingLookDegrees += (position - lastDragPosition) * currentTouchSensitivity;
+        lastDragPosition = position;
+    }
+
+    private bool CanStartLook(Vector2 position)
+    {
+        if (position.x < Screen.width * leftJoystickScreenWidthRatio) return false;
+        var events = EventSystem.current;
+        if (events == null) return true;
+
+        // 只在按下時檢查 UI。拖曳途中穿過準心、按鍵或搖桿區不會中斷，也不會接手按鍵的觸點。
+        dragPointer ??= new PointerEventData(events);
+        dragPointer.position = position;
+        events.RaycastAll(dragPointer, dragHits);
+        foreach (var hit in dragHits)
+        {
+            if (ExecuteEvents.GetEventHandler<IPointerDownHandler>(hit.gameObject) != null ||
+                ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit.gameObject) != null ||
+                ExecuteEvents.GetEventHandler<IDragHandler>(hit.gameObject) != null)
+                return false;
+        }
+        return true;
     }
 
     private void ApplyInputDelta(float deltaX, float deltaY)

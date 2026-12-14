@@ -113,19 +113,25 @@ public class TaskManager : MonoBehaviour
             }
         }
 
+        RefreshPanelVisibility();
         if (activeProfile == null)
         {
             Debug.LogWarning($"[TaskManager] 找不到 defectId = {defectId} 的任務配置，已隱藏任務面板。");
-            if (panelCanvasGroup != null) panelCanvasGroup.alpha = 0f;
             return;
         }
 
-        if (panelCanvasGroup != null) panelCanvasGroup.alpha = 1f;
         currentStepIndex = 0;
         isTaskCompleted = false;
 
         ActivateStep(0);
         RefreshTaskUI();
+    }
+
+    // 長對話會佔用任務卡的空間。僅切換可見度，保留目前的步驟及進度。
+    public void RefreshPanelVisibility()
+    {
+        if (panelCanvasGroup != null)
+            panelCanvasGroup.alpha = activeProfile != null && !DialogueManager.IsDialogueOpen ? 1f : 0f;
     }
 
     private void ActivateStep(int index)

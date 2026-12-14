@@ -82,6 +82,8 @@ public class DialogueManager : MonoBehaviour
     public InputActionReference advanceDialogueAction;
 
     private readonly Queue<DialogueLine> lineQueue = new Queue<DialogueLine>();
+    private DialogueCardView card;
+    private int lineCount;
     private Action onDialogueCompleteCallback;
     private Action<DialogueLine> onLineStartedCallback;
     private Coroutine typingCoroutine;
@@ -111,6 +113,7 @@ public class DialogueManager : MonoBehaviour
             dialogueCanvasGroup.blocksRaycasts = false;
             dialogueCanvasGroup.interactable = false;
 
+            card = dialogueCanvasGroup.GetComponent<DialogueCardView>();
             SetupPanelClickHandler(dialogueCanvasGroup.gameObject);
         }
     }
@@ -186,6 +189,14 @@ public class DialogueManager : MonoBehaviour
 
         bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
         bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        if (card != null)
+        {
+            // 螢幕搖桿也會建立 Gamepad，因此觸控提示需優先於手把偵測。
+            card.SetHint(continueHintText, isTyping, lineQueue.Count == 0,
+                isTouch, isVR || Gamepad.current != null);
+            return;
+        }
+
         string keyLabel = (Gamepad.current != null || isVR)
             ? "A"
             : (isTouch ? "點擊" : "E / 左鍵");
@@ -273,7 +284,9 @@ public class DialogueManager : MonoBehaviour
         {
             dialogueCanvasGroup.gameObject.SetActive(true);
         }
-        dialogueCanvasGroup.transform.SetAsLastSibling();
+        lineCount = lineQueue.Count;
+        // 新卡片在場景中已排在指引上方、暫停選單下方。
+        if (card == null) dialogueCanvasGroup.transform.SetAsLastSibling();
 
         onDialogueCompleteCallback = onComplete;
         onLineStartedCallback = onLineStarted;
@@ -283,6 +296,7 @@ public class DialogueManager : MonoBehaviour
             : defaultFacePlayerMode;
 
         isOpen = true;
+        if (TaskManager.Instance != null) TaskManager.Instance.RefreshPanelVisibility();
         dialogueOpenedTime = Time.unscaledTime;
 
         SetTouchUIVisible(false);
@@ -331,6 +345,7 @@ public class DialogueManager : MonoBehaviour
         currentFullText = (isParanoidMode && !string.IsNullOrWhiteSpace(line.paranoidContent))
             ? line.paranoidContent
             : line.content;
+        if (card != null) currentFullText = card.ForLightBackground(currentFullText);
 
         bool hasSpeaker = !string.IsNullOrWhiteSpace(line.speakerName);
         if (speakerBadgeObj != null) speakerBadgeObj.SetActive(hasSpeaker);
@@ -365,6 +380,11 @@ public class DialogueManager : MonoBehaviour
         {
             dialogueBodyText.text = fullText;
             dialogueBodyText.maxVisibleCharacters = 0;
+            if (card != null)
+            {
+                card.ShowLine(speakerNameText, lineCount - lineQueue.Count, lineCount);
+                UpdateContinueHintVisual();
+            }
             dialogueBodyText.ForceMeshUpdate();
 
             int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
@@ -383,6 +403,7 @@ public class DialogueManager : MonoBehaviour
         if (typingCoroutine != null) StopCoroutine(typingCoroutine);
         isTyping = false;
         isOpen = false;
+        if (TaskManager.Instance != null) TaskManager.Instance.RefreshPanelVisibility();
         lastDialogueClosedTime = Time.unscaledTime;
 
         if (PerceptualAudioManager.Instance != null)

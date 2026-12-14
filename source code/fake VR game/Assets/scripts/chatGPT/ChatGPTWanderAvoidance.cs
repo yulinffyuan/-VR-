@@ -264,6 +264,7 @@ public class ChatGPTWanderAvoidance : MonoBehaviour
     private Vector3 CalculateAvoidance(int count, out float nearestDistance)
     {
         Vector3 push = Vector3.zero;
+        Vector3 origin = transform.position;
         nearestDistance = detectionRadius;
 
         for (int i = 0; i < count; i++)
@@ -272,8 +273,21 @@ public class ChatGPTWanderAvoidance : MonoBehaviour
             if (other == null || other.transform == transform || other.transform.IsChildOf(transform))
                 continue;
 
-            Vector3 closest = other.ClosestPoint(transform.position);
-            Vector3 away = transform.position - closest;
+            // ClosestPoint logs a physics warning every frame for non-convex room meshes.
+            // Use bounds outside those meshes and let the baked NavMesh handle their interior.
+            Vector3 closest;
+            if (other is BoxCollider || other is SphereCollider || other is CapsuleCollider ||
+                (other is MeshCollider mesh && mesh.convex))
+            {
+                closest = other.ClosestPoint(origin);
+            }
+            else
+            {
+                closest = other.bounds.ClosestPoint(origin);
+                if (closest == origin) continue;
+            }
+
+            Vector3 away = origin - closest;
             if (Mathf.Abs(away.y) > 0.05f && new Vector2(away.x, away.z).sqrMagnitude < 0.01f)
                 continue; // Ignore contacts directly above or below, such as the floor.
             away.y = 0f;
@@ -282,7 +296,7 @@ public class ChatGPTWanderAvoidance : MonoBehaviour
             // ClosestPoint returns the input point when inside a collider. Use its center then.
             if (distance < 0.001f)
             {
-                away = transform.position - other.bounds.center;
+                away = origin - other.bounds.center;
                 away.y = 0f;
                 distance = away.magnitude;
             }
