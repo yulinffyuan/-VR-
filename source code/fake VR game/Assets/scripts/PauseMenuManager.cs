@@ -8,6 +8,16 @@ using UnityEngine.EventSystems;
 
 public class PauseMenuManager : MonoBehaviour
 {
+    public static PauseMenuManager Instance { get; private set; }
+
+    /// <summary>
+    /// 供 GameModeManager 判斷目前是否正開啟暫停選單或設定介面
+    /// </summary>
+    public static bool IsMenuOpen =>
+        Instance != null && (Instance.isPaused ||
+        (Instance.pauseMenuPanel != null && Instance.pauseMenuPanel.activeInHierarchy) ||
+        (Instance.settingsPanel != null && Instance.settingsPanel.activeInHierarchy));
+
     [Header("UI 面板參考")]
     public GameObject pauseMenuPanel;
     public GameObject settingsPanel;
@@ -44,6 +54,16 @@ public class PauseMenuManager : MonoBehaviour
     private Coroutine focusCoroutine;
     private float rightStickNavCooldown = 0f;
 
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+    }
+
     void Start()
     {
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
@@ -60,6 +80,9 @@ public class PauseMenuManager : MonoBehaviour
 
     void OnDestroy()
     {
+        if (Instance == this)
+            Instance = null;
+
         if (vrToggle != null)
             vrToggle.onValueChanged.RemoveListener(OnVRToggleChanged);
         if (touchToggle != null)
@@ -109,6 +132,9 @@ public class PauseMenuManager : MonoBehaviour
         }
 
         if (!isPaused) return;
+
+        // 雙重保險：開啟暫停或設定選單期間，持續停用觸屏搖桿防止遮擋選單
+        SetTouchJoystickActive(false);
 
         GameObject activePanel = GetActivePanel();
         if (activePanel == null) return;
@@ -234,6 +260,9 @@ public class PauseMenuManager : MonoBehaviour
         isPaused = true;
         Time.timeScale = 0f;
 
+        // 開啟暫停選單時暫時停用觸屏搖桿
+        SetTouchJoystickActive(false);
+
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(true);
         if (settingsPanel != null) settingsPanel.SetActive(false);
 
@@ -247,10 +276,18 @@ public class PauseMenuManager : MonoBehaviour
 
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
         if (settingsPanel != null) settingsPanel.SetActive(false);
+
+        // 關閉選單恢復遊玩後，若為觸屏模式且非對話期間才重新啟用觸屏搖桿
+        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        SetTouchJoystickActive(isTouch && !DialogueManager.IsDialogueOpen);
     }
 
     public void OpenSettings()
     {
+        // 進入設定選單時保持停用觸屏搖桿
+        SetTouchJoystickActive(false);
+
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
         if (settingsPanel != null) settingsPanel.SetActive(true);
 
@@ -264,7 +301,38 @@ public class PauseMenuManager : MonoBehaviour
         if (settingsPanel != null) settingsPanel.SetActive(false);
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(true);
 
+        // 退回暫停選單時仍保持停用觸屏搖桿
+        SetTouchJoystickActive(false);
+
         SchedulePanelFocus(pauseMenuPanel, firstSelectedPause);
+    }
+
+    private GameObject ResolveTouchCanvas()
+    {
+        if (touchCanvas != null) return touchCanvas;
+
+        if (GameModeManager.Instance != null && GameModeManager.Instance.touchUICanvas != null)
+        {
+            touchCanvas = GameModeManager.Instance.touchUICanvas;
+            return touchCanvas;
+        }
+
+        TouchUIManager touchMgr = FindAnyObjectByType<TouchUIManager>(FindObjectsInactive.Include);
+        if (touchMgr != null)
+        {
+            touchCanvas = touchMgr.gameObject;
+        }
+
+        return touchCanvas;
+    }
+
+    private void SetTouchJoystickActive(bool active)
+    {
+        GameObject targetCanvas = ResolveTouchCanvas();
+        if (targetCanvas != null && targetCanvas.activeSelf != active)
+        {
+            targetCanvas.SetActive(active);
+        }
     }
 
     private void SchedulePanelFocus(GameObject panel, GameObject preferredTarget)
@@ -373,13 +441,15 @@ public class PauseMenuManager : MonoBehaviour
         if (GameModeManager.Instance != null)
         {
             GameModeManager.Instance.ApplyCurrentModes();
-            return;
+        }
+        else
+        {
+            if (cameraScript != null) cameraScript.RefreshSettings();
+            if (playerScript != null) playerScript.RefreshSettings();
         }
 
-        if (touchCanvas != null)
-            touchCanvas.SetActive(!isVR && isTouch);
-        if (cameraScript != null) cameraScript.RefreshSettings();
-        if (playerScript != null) playerScript.RefreshSettings();
+        // 若選單（暫停或設定介面）仍開啟中，強制維持停用觸屏搖桿；直到恢復遊玩才顯示
+        SetTouchJoystickActive(!isVR && isTouch && !IsMenuOpen && !DialogueManager.IsDialogueOpen);
     }
 
     private void LoadSettings()
@@ -406,12 +476,14 @@ public class PauseMenuManager : MonoBehaviour
 
     public void ReturnToDefectSelect()
     {
+        isPaused = false;
         Time.timeScale = 1f;
         SceneManager.LoadScene(defectSelectSceneIndex);
     }
 
     public void ReturnToMainMenu()
     {
+        isPaused = false;
         Time.timeScale = 1f;
         SceneManager.LoadScene(mainMenuSceneIndex);
     }

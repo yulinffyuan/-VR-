@@ -1,10 +1,17 @@
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Layouts;
 using UnityEngine.InputSystem.OnScreen;
 
 public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDragHandler, IPointerUpHandler
 {
+    /// <summary>
+    /// 供 MagicWindowCamera 查詢目前正被左側搖桿鎖定的手指 ID，避免轉視角搶奪同一根手指
+    /// </summary>
+    public static int ActiveJoystickTouchId { get; private set; } = -1;
+
     [Header("搖桿視覺元件參考")]
     [Tooltip("搖桿外圈底盤 (LeftJoystick_BG)")]
     public RectTransform joystickBG;
@@ -37,14 +44,19 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
     }
 
     private RectTransform touchZoneRect;
+    private Canvas parentCanvas;
     private CanvasGroup bgCanvasGroup;
     private Vector2 defaultRestingPos;
     private Vector2 pointerDownLocalPos;
+
     private bool isDragging = false;
+    private int activeTouchId = -1;
+    private int activePointerId = int.MinValue;
 
     void Awake()
     {
         touchZoneRect = GetComponent<RectTransform>();
+        parentCanvas = GetComponentInParent<Canvas>();
 
         if (joystickBG != null)
         {
@@ -72,35 +84,179 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         ResetJoystick();
     }
 
+    void Update()
+    {
+        if (touchZoneRect == null || joystickBG == null) return;
+
+        // 暫停或對話期間強制歸零搖桿狀態
+        if (Time.timeScale == 0f || DialogueManager.IsDialogueOpen)
+        {
+            if (isDragging) ResetJoystick();
+            return;
+        }
+
+        // 手機／平板多點觸控直讀：即使右手已先按住螢幕轉動視角，左手按下左側感應區也能零延遲獨立啟動
+        if (Touchscreen.current != null && Touchscreen.current.touches.Count > 0)
+        {
+            UpdateTouchscreenMultiTouch();
+        }
+    }
+
+    private void UpdateTouchscreenMultiTouch()
+    {
+        var touches = Touchscreen.current.touches;
+        Camera eventCam = GetCanvasEventCamera();
+
+        // 1. 若搖桿已鎖定某根手指，持續追蹤該手指直到它真正離開螢幕
+        if (activeTouchId != -1)
+        {
+            for (int i = 0; i < touches.Count; i++)
+            {
+                var t = touches[i];
+                if (t.touchId.ReadValue() != activeTouchId) continue;
+
+                if (t.press.isPressed)
+                {
+                    UpdateDragFromScreenPos(t.position.ReadValue(), eventCam);
+                    return;
+                }
+                break;
+            }
+
+            // 該手指已放開，重置搖桿
+            ResetJoystick();
+            return;
+        }
+
+        // 2. 搖桿目前閒置：從所有按下的手指中尋找起始點落在左側感應區且未被視角佔用的新手指
+        for (int i = 0; i < touches.Count; i++)
+        {
+            var t = touches[i];
+            if (!t.press.isPressed) continue;
+
+            int tid = t.touchId.ReadValue();
+            if (tid == MagicWindowCamera.ActiveLookTouchId) continue;
+
+            Vector2 startPos = t.startPosition.ReadValue();
+            if (!RectTransformUtility.RectangleContainsScreenPoint(touchZoneRect, startPos, eventCam))
+                continue;
+
+            // 若該位置有其他可點擊按鈕（如暫停鈕或滑桿），禮讓給按鈕優先處理
+            if (IsScreenPointOverInteractiveControl(startPos))
+                continue;
+
+            BeginJoystickDrag(tid, int.MinValue, startPos, t.position.ReadValue(), eventCam);
+            break;
+        }
+    }
+
     public void OnPointerDown(PointerEventData eventData)
     {
         if (touchZoneRect == null || joystickBG == null) return;
 
-        isDragging = true;
+        // 已有手指正在操控搖桿時，忽略第二根手指的誤觸，防止中心點跳動
+        if (isDragging) return;
 
-        // 將手指按下的螢幕座標換算為感應區內的局部座標，讓搖桿底盤瞬間吸附到手指位置
-        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            touchZoneRect, eventData.position, eventData.pressEventCamera, out Vector2 localPoint))
+        Camera cam = eventData.pressEventCamera != null ? eventData.pressEventCamera : GetCanvasEventCamera();
+
+        // 若目前為觸控螢幕輸入，同步綁定對應的硬體 touchId
+        if (Touchscreen.current != null && Touchscreen.current.touches.Count > 0)
         {
-            pointerDownLocalPos = localPoint;
-            joystickBG.anchoredPosition = localPoint;
+            var touches = Touchscreen.current.touches;
+            int matchedTouchId = -1;
+            float bestDistSq = float.MaxValue;
+            Vector2 matchedStartPos = eventData.position;
+
+            for (int i = 0; i < touches.Count; i++)
+            {
+                var t = touches[i];
+                if (!t.press.isPressed) continue;
+
+                int tid = t.touchId.ReadValue();
+                if (tid == MagicWindowCamera.ActiveLookTouchId) continue;
+
+                float distSq = (t.position.ReadValue() - eventData.position).sqrMagnitude;
+                if (distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    matchedTouchId = tid;
+                    matchedStartPos = t.startPosition.ReadValue();
+                }
+            }
+
+            if (matchedTouchId != -1)
+            {
+                BeginJoystickDrag(matchedTouchId, eventData.pointerId, matchedStartPos, eventData.position, cam);
+            }
+            return;
         }
 
-        if (knob != null)
-            knob.anchoredPosition = Vector2.zero;
-
-        if (bgCanvasGroup != null)
-            bgCanvasGroup.alpha = activeAlpha;
-
-        SendValueToControl(Vector2.zero);
+        // 電腦滑鼠左鍵測試模式
+        BeginJoystickDrag(-1, eventData.pointerId, eventData.position, eventData.position, cam);
     }
 
     public void OnDrag(PointerEventData eventData)
     {
         if (!isDragging || touchZoneRect == null) return;
 
+        // 觸控螢幕模式由 UpdateTouchscreenMultiTouch 依 touchId 逐幀更新，避免多指事件錯亂
+        if (activeTouchId != -1) return;
+
+        if (eventData.pointerId != activePointerId) return;
+
+        Camera cam = eventData.pressEventCamera != null ? eventData.pressEventCamera : GetCanvasEventCamera();
+        UpdateDragFromScreenPos(eventData.position, cam);
+    }
+
+    public void OnPointerUp(PointerEventData eventData)
+    {
+        if (!isDragging) return;
+
+        if (activeTouchId != -1)
+        {
+            // 確認鎖定的那根手指確實已經放開，避免其他手指離開螢幕時誤關搖桿
+            if (Touchscreen.current != null)
+            {
+                var touches = Touchscreen.current.touches;
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    if (touches[i].touchId.ReadValue() == activeTouchId && touches[i].press.isPressed)
+                        return;
+                }
+            }
+        }
+        else if (eventData.pointerId != activePointerId)
+        {
+            return;
+        }
+
+        ResetJoystick();
+    }
+
+    private void BeginJoystickDrag(int touchId, int pointerId, Vector2 anchorScreenPos, Vector2 currentScreenPos, Camera cam)
+    {
+        isDragging = true;
+        activeTouchId = touchId;
+        activePointerId = pointerId;
+        ActiveJoystickTouchId = touchId;
+
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            touchZoneRect, eventData.position, eventData.pressEventCamera, out Vector2 currentLocalPos))
+            touchZoneRect, anchorScreenPos, cam, out Vector2 localAnchor))
+        {
+            pointerDownLocalPos = localAnchor;
+            joystickBG.anchoredPosition = localAnchor;
+        }
+
+        if (bgCanvasGroup != null)
+            bgCanvasGroup.alpha = activeAlpha;
+
+        UpdateDragFromScreenPos(currentScreenPos, cam);
+    }
+
+    private void UpdateDragFromScreenPos(Vector2 screenPos, Camera cam)
+    {
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            touchZoneRect, screenPos, cam, out Vector2 currentLocalPos))
         {
             Vector2 delta = currentLocalPos - pointerDownLocalPos;
             Vector2 clampedDelta = Vector2.ClampMagnitude(delta, movementRange);
@@ -118,14 +274,44 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         }
     }
 
-    public void OnPointerUp(PointerEventData eventData)
+    private Camera GetCanvasEventCamera()
     {
-        ResetJoystick();
+        if (parentCanvas == null)
+            parentCanvas = GetComponentInParent<Canvas>();
+
+        if (parentCanvas == null || parentCanvas.renderMode == RenderMode.ScreenSpaceOverlay)
+            return null;
+
+        return parentCanvas.worldCamera;
+    }
+
+    private bool IsScreenPointOverInteractiveControl(Vector2 screenPos)
+    {
+        if (EventSystem.current == null) return false;
+
+        PointerEventData ped = new PointerEventData(EventSystem.current) { position = screenPos };
+        var results = new System.Collections.Generic.List<RaycastResult>();
+        EventSystem.current.RaycastAll(ped, results);
+
+        for (int i = 0; i < results.Count; i++)
+        {
+            GameObject hitObj = results[i].gameObject;
+            if (hitObj == null || hitObj == gameObject || hitObj.transform.IsChildOf(transform))
+                continue;
+
+            if (hitObj.GetComponentInParent<Selectable>() != null)
+                return true;
+        }
+        return false;
     }
 
     private void ResetJoystick()
     {
         isDragging = false;
+        activeTouchId = -1;
+        activePointerId = int.MinValue;
+        ActiveJoystickTouchId = -1;
+
         SendValueToControl(Vector2.zero);
 
         if (knob != null)

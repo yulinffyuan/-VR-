@@ -337,8 +337,14 @@ public class GameModeManager : MonoBehaviour
             }
         }
 
+        // 若暫停選單、設定介面或對話框正開啟中，暫時停用觸屏搖桿避免遮擋介面
         if (touchUICanvas != null)
-            touchUICanvas.SetActive(!isVRModeActive && isTouch);
+        {
+            bool isBlockedByUI = PauseMenuManager.IsMenuOpen ||
+                                 DialogueManager.IsDialogueOpen ||
+                                 Time.timeScale == 0f;
+            touchUICanvas.SetActive(!isVRModeActive && isTouch && !isBlockedByUI);
+        }
 
         if (cameraScript != null) cameraScript.RefreshSettings();
         if (playerScript != null) playerScript.RefreshSettings();

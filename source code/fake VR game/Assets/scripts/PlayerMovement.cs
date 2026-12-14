@@ -8,28 +8,33 @@ public class PlayerMovement : MonoBehaviour
     public Transform cameraTransform;
     public InputActionReference moveAction;
 
-    [Header("移動參數")]
-    public float baseMoveSpeed = 3.0f;
+    [Header("移動參數（固定不受視角靈敏度影響）")]
+    [Tooltip("玩家固定移動速度（預設 4.5，不隨觸屏、滑鼠或搖桿視角靈敏度改變）")]
+    public float fixedMoveSpeed = 4.5f;
     public float gravity = -9.81f;
 
     private CharacterController controller;
     private Vector2 inputVector;
     private Vector3 velocity;
 
-    private float currentMoveSpeed;
-    private bool isDebugMode;
-
     void Start()
     {
         controller = GetComponent<CharacterController>();
+
+        if (cameraTransform == null && Camera.main != null)
+        {
+            cameraTransform = Camera.main.transform;
+        }
+
         RefreshSettings();
     }
 
+    /// <summary>
+    /// 供 GameModeManager 與 PauseMenuManager 呼叫（移動速度維持固定，不再乘上視角靈敏度）
+    /// </summary>
     public void RefreshSettings()
     {
-        float joySens = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
-        currentMoveSpeed = baseMoveSpeed * joySens;
-        isDebugMode = PlayerPrefs.GetInt("DebugMode", 0) == 1;
+        // 移動速度固定使用 fixedMoveSpeed (4.5)，不受 JoystickSensitivity 影響
     }
 
     void OnEnable()
@@ -46,7 +51,7 @@ public class PlayerMovement : MonoBehaviour
 
     void Update()
     {
-        if (cameraTransform == null) return;
+        if (Time.timeScale == 0f || cameraTransform == null) return;
 
         // 對話開啟期間停用 WASD 與搖桿水平移動（僅維持重力貼地）
         if (DialogueManager.IsDialogueOpen)
@@ -82,7 +87,7 @@ public class PlayerMovement : MonoBehaviour
             camRight.Normalize();
 
             Vector3 moveDirection = (camForward * inputVector.y + camRight * inputVector.x).normalized;
-            controller.Move(moveDirection * currentMoveSpeed * Time.deltaTime);
+            controller.Move(moveDirection * fixedMoveSpeed * Time.deltaTime);
         }
 
         if (controller.isGrounded && velocity.y < 0f)
