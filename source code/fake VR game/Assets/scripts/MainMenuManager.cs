@@ -305,10 +305,7 @@ public class MainMenuManager : MonoBehaviour
             PlayerPrefs.SetFloat("Volume", volumeSlider.value);
             AudioListener.volume = volumeSlider.value;
         }
-        if (gyroSensitivitySlider != null)
-            PlayerPrefs.SetFloat("GyroSensitivity", gyroSensitivitySlider.value);
-        if (joystickSensitivitySlider != null)
-            PlayerPrefs.SetFloat("JoystickSensitivity", joystickSensitivitySlider.value);
+        LookSensitivity.SaveSliders(joystickSensitivitySlider, gyroSensitivitySlider);
 
         bool isVR = vrToggle != null && vrToggle.isOn;
         bool isTouch = !isVR && (touchToggle != null && touchToggle.isOn);
@@ -329,10 +326,7 @@ public class MainMenuManager : MonoBehaviour
         if (volumeSlider != null) volumeSlider.value = vol;
         AudioListener.volume = vol;
 
-        if (gyroSensitivitySlider != null)
-            gyroSensitivitySlider.value = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
-        if (joystickSensitivitySlider != null)
-            joystickSensitivitySlider.value = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
+        LookSensitivity.LoadSliders(joystickSensitivitySlider, gyroSensitivitySlider);
 
         bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
         bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 1) == 1);

@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 [RequireComponent(typeof(CharacterController))]
 public class PlayerMovement : MonoBehaviour
@@ -16,6 +17,28 @@ public class PlayerMovement : MonoBehaviour
     private CharacterController controller;
     private Vector2 inputVector;
     private Vector3 velocity;
+
+#if UNITY_EDITOR
+    private GameViewKey forward, back, left, right;
+
+    void OnGUI()
+    {
+        var e = Event.current;
+        var keyboard = Keyboard.current;
+        switch (e.keyCode)
+        {
+            case KeyCode.W: forward.Observe(e, keyboard?.wKey); break;
+            case KeyCode.S: back.Observe(e, keyboard?.sKey); break;
+            case KeyCode.A: left.Observe(e, keyboard?.aKey); break;
+            case KeyCode.D: right.Observe(e, keyboard?.dKey); break;
+        }
+    }
+
+    void OnApplicationFocus(bool focused)
+    {
+        if (!focused) forward = back = left = right = default;
+    }
+#endif
 
     void Start()
     {
@@ -45,36 +68,50 @@ public class PlayerMovement : MonoBehaviour
 
     void OnDisable()
     {
+#if UNITY_EDITOR
+        forward = back = left = right = default;
+#endif
         if (moveAction != null && moveAction.action != null)
             moveAction.action.Disable();
     }
 
+    private static bool IsDown(KeyControl key)
+    {
+        return key != null && (key.isPressed || key.wasPressedThisFrame);
+    }
+
+    private Vector2 ReadMoveInput()
+    {
+        // move 已綁定 WASD 和左搖桿。按鍵時優先採用鍵盤，避免重複相加或被反向搖桿抵消。
+        var keyboard = Keyboard.current;
+        bool w = IsDown(keyboard?.wKey);
+        bool s = IsDown(keyboard?.sKey);
+        bool a = IsDown(keyboard?.aKey);
+        bool d = IsDown(keyboard?.dKey);
+#if UNITY_EDITOR
+        w |= forward.Read(allowHold: true);
+        s |= back.Read(allowHold: true);
+        a |= left.Read(allowHold: true);
+        d |= right.Read(allowHold: true);
+#endif
+        if (w || s || a || d)
+            return new Vector2((d ? 1 : 0) - (a ? 1 : 0), (w ? 1 : 0) - (s ? 1 : 0)).normalized;
+
+        return moveAction != null && moveAction.action != null
+            ? moveAction.action.ReadValue<Vector2>()
+            : Vector2.zero;
+    }
+
     void Update()
     {
+#if UNITY_EDITOR
+        if (Time.timeScale == 0f || DialogueManager.IsDialogueOpen)
+            forward = back = left = right = default;
+#endif
         if (Time.timeScale == 0f || cameraTransform == null) return;
 
         // 對話開啟期間停用 WASD 與搖桿水平移動（僅維持重力貼地）
-        if (DialogueManager.IsDialogueOpen)
-        {
-            inputVector = Vector2.zero;
-        }
-        else
-        {
-            inputVector = (moveAction != null && moveAction.action != null)
-                ? moveAction.action.ReadValue<Vector2>()
-                : Vector2.zero;
-
-            // 電腦端鍵盤 WASD 移動支援
-            if (Keyboard.current != null)
-            {
-                if (Keyboard.current.wKey.isPressed) inputVector.y += 1f;
-                if (Keyboard.current.sKey.isPressed) inputVector.y -= 1f;
-                if (Keyboard.current.aKey.isPressed) inputVector.x -= 1f;
-                if (Keyboard.current.dKey.isPressed) inputVector.x += 1f;
-
-                inputVector = Vector2.ClampMagnitude(inputVector, 1f);
-            }
-        }
+        inputVector = DialogueManager.IsDialogueOpen ? Vector2.zero : ReadMoveInput();
 
         if (inputVector.sqrMagnitude > 0.01f)
         {

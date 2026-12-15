@@ -54,6 +54,22 @@ public class PauseMenuManager : MonoBehaviour
     private Coroutine focusCoroutine;
     private float rightStickNavCooldown = 0f;
 
+#if UNITY_EDITOR
+    private GameViewKey editorEscape;
+
+    void OnGUI()
+    {
+        var e = Event.current;
+        if (e.keyCode == KeyCode.Escape)
+            editorEscape.Observe(e, Keyboard.current?.escapeKey);
+    }
+
+    void OnApplicationFocus(bool focused)
+    {
+        if (!focused) editorEscape = default;
+    }
+#endif
+
     void Awake()
     {
         if (Instance != null && Instance != this)
@@ -62,20 +78,22 @@ public class PauseMenuManager : MonoBehaviour
             return;
         }
         Instance = this;
+
+        // sceneLoaded 會先於 Start 套用操作模式，不能讓編輯時開著的面板擋住觸控介面。
+        if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
+        if (settingsPanel != null) settingsPanel.SetActive(false);
+        Time.timeScale = 1f;
     }
 
     void Start()
     {
-        if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
-        if (settingsPanel != null) settingsPanel.SetActive(false);
-        Time.timeScale = 1f;
-
         if (vrToggle != null)
             vrToggle.onValueChanged.AddListener(OnVRToggleChanged);
         if (touchToggle != null)
             touchToggle.onValueChanged.AddListener(OnTouchToggleChanged);
 
         LoadSettings();
+        SyncTouchControls();
     }
 
     void OnDestroy()
@@ -101,34 +119,32 @@ public class PauseMenuManager : MonoBehaviour
             vrToggle.SetIsOnWithoutNotify(false);
     }
 
-    private void OnPausePerformed(InputAction.CallbackContext ctx)
-    {
-        TogglePause();
-    }
-
     void OnEnable()
     {
-        if (pauseAction != null && pauseAction.action != null)
-        {
-            pauseAction.action.Enable();
-            pauseAction.action.performed += OnPausePerformed;
-        }
+        if (pauseAction != null) pauseAction.action?.Enable();
     }
 
     void OnDisable()
     {
-        if (pauseAction != null && pauseAction.action != null)
-        {
-            pauseAction.action.performed -= OnPausePerformed;
-        }
+#if UNITY_EDITOR
+        editorEscape = default;
+#endif
+        if (pauseAction != null) pauseAction.action?.Disable();
     }
 
     void Update()
     {
-        // 全域保留鍵盤 ESC 鍵開關暫停選單（不受除錯開關限制）
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        // 隱藏 TouchUICanvas 會移除虛擬手把。等 Input System 處理完事件再切換，
+        // 並將同一幀的 ESC、手把 Start 和螢幕暫停鍵合併為一次操作。
+        bool pausePressed = (pauseAction != null && pauseAction.action?.WasPerformedThisFrame() == true) ||
+                            (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame);
+#if UNITY_EDITOR
+        pausePressed |= editorEscape.Read(allowHold: false);
+#endif
+        if (pausePressed)
         {
             TogglePause();
+            return;
         }
 
         if (!isPaused) return;
@@ -277,10 +293,13 @@ public class PauseMenuManager : MonoBehaviour
         if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
         if (settingsPanel != null) settingsPanel.SetActive(false);
 
-        // 關閉選單恢復遊玩後，若為觸屏模式且非對話期間才重新啟用觸屏搖桿
-        bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
-        SetTouchJoystickActive(isTouch && !DialogueManager.IsDialogueOpen);
+        SyncTouchControls();
+    }
+
+    private void SyncTouchControls()
+    {
+        bool isTouch = PlayerPrefs.GetInt("VRMode", 0) == 0 && PlayerPrefs.GetInt("TouchEnabled", 1) == 1;
+        SetTouchJoystickActive(isTouch && Time.timeScale > 0f && !IsMenuOpen && !DialogueManager.IsDialogueOpen);
     }
 
     public void OpenSettings()
@@ -419,10 +438,7 @@ public class PauseMenuManager : MonoBehaviour
             PlayerPrefs.SetFloat("Volume", volumeSlider.value);
             AudioListener.volume = volumeSlider.value;
         }
-        if (gyroSensitivitySlider != null)
-            PlayerPrefs.SetFloat("GyroSensitivity", gyroSensitivitySlider.value);
-        if (joystickSensitivitySlider != null)
-            PlayerPrefs.SetFloat("JoystickSensitivity", joystickSensitivitySlider.value);
+        LookSensitivity.SaveSliders(joystickSensitivitySlider, gyroSensitivitySlider);
 
         bool isVR = vrToggle != null && vrToggle.isOn;
         bool isTouch = !isVR && (touchToggle != null && touchToggle.isOn);
@@ -433,10 +449,10 @@ public class PauseMenuManager : MonoBehaviour
         PlayerPrefs.SetInt("DebugMode", isDebug ? 1 : 0);
         PlayerPrefs.Save();
 
-        ApplySettingsToGame(isVR, isTouch);
+        ApplySettingsToGame();
     }
 
-    private void ApplySettingsToGame(bool isVR, bool isTouch)
+    private void ApplySettingsToGame()
     {
         if (GameModeManager.Instance != null)
         {
@@ -448,8 +464,7 @@ public class PauseMenuManager : MonoBehaviour
             if (playerScript != null) playerScript.RefreshSettings();
         }
 
-        // 若選單（暫停或設定介面）仍開啟中，強制維持停用觸屏搖桿；直到恢復遊玩才顯示
-        SetTouchJoystickActive(!isVR && isTouch && !IsMenuOpen && !DialogueManager.IsDialogueOpen);
+        SyncTouchControls();
     }
 
     private void LoadSettings()
@@ -458,13 +473,10 @@ public class PauseMenuManager : MonoBehaviour
         if (volumeSlider != null) volumeSlider.value = vol;
         AudioListener.volume = vol;
 
-        if (gyroSensitivitySlider != null)
-            gyroSensitivitySlider.value = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
-        if (joystickSensitivitySlider != null)
-            joystickSensitivitySlider.value = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
+        LookSensitivity.LoadSliders(joystickSensitivitySlider, gyroSensitivitySlider);
 
         bool isVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        bool isTouch = !isVR && (PlayerPrefs.GetInt("TouchEnabled", 1) == 1);
         bool isDebug = PlayerPrefs.GetInt("DebugMode", 0) == 1;
 
         if (vrToggle != null) vrToggle.SetIsOnWithoutNotify(isVR);

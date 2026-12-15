@@ -27,11 +27,16 @@ public class MagicWindowCamera : MonoBehaviour
     public float landscapeZOffset = -90f;
     [Tooltip("勾選後，VR 模式下強制優先使用手機硬體陀螺儀（若某些機型 XR 頭部追蹤異常可勾選此項）")]
     public bool forceHardwareGyroInVR = false;
+    [Tooltip("陀螺儀平滑時間（秒）。0 為直接跟隨。快速轉頭時最多落後 1 度。")]
+    [Range(0f, 0.1f)]
+    public float gyroSmoothingTime = 0.035f;
 
     [Header("微調速度、滑鼠與觸控設定")]
+    [Tooltip("右搖桿與方向鍵的最大轉速（度／秒），獨立於觸屏靈敏度。")]
     public float baseFineTuneSpeed = 150f;
     [Tooltip("電腦端滑鼠移動轉動視角的基礎靈敏度")]
     public float mouseLookSensitivity = 0.14f;
+    [Tooltip("以 1920 × 1080 為基準，每像素旋轉角度。設定滑桿 50 對應 1 倍。")]
     public float touchSensitivity = 0.15f;
     [Tooltip("拖曳視角的平滑時間（秒）。0 為直接跟手，數值越高越平穩。只影響觸屏模式。")]
     [Range(0f, 0.06f)]
@@ -44,8 +49,6 @@ public class MagicWindowCamera : MonoBehaviour
     [Header("視角限制")]
     public float maxPitch = 80f;
 
-    private float currentFineTuneSpeed;
-    private float currentMouseSensitivity;
     private float currentTouchSensitivity;
     private float gyroSensitivity = 1.0f;
     private bool isVRMode = false;
@@ -59,12 +62,15 @@ public class MagicWindowCamera : MonoBehaviour
     private double lookTouchStartTime;
     private bool isMouseLookDragging = false;
     private Vector2 lastDragPosition;
+    private Vector2Int dragResolution;
     private Vector2 pendingLookDegrees;
     private readonly List<RaycastResult> dragHits = new List<RaycastResult>();
     private PointerEventData dragPointer;
 
     private Quaternion gyroCalibrationOffset = Quaternion.identity;
+    private Quaternion gyroOutputOrigin = Quaternion.identity;
     private Quaternion lastAppliedGyroRotation = Quaternion.identity;
+    private float continuousGyroYaw;
     private bool hasCalibratedInitialPose = false;
     private bool webPermissionRequested = false;
 
@@ -106,36 +112,38 @@ public class MagicWindowCamera : MonoBehaviour
     {
         EnsureCameraRig();
 
-        float joySens = PlayerPrefs.GetFloat("JoystickSensitivity", 1.0f);
-        currentFineTuneSpeed = baseFineTuneSpeed * joySens;
-        currentMouseSensitivity = mouseLookSensitivity * joySens;
-        currentTouchSensitivity = touchSensitivity * joySens;
-        gyroSensitivity = PlayerPrefs.GetFloat("GyroSensitivity", 1.0f);
+        currentTouchSensitivity = touchSensitivity * LookSensitivity.TouchMultiplier;
+        float previousGyroSensitivity = gyroSensitivity;
+        gyroSensitivity = LookSensitivity.GyroMultiplier;
 
         bool prevVR = isVRMode;
         bool prevTouch = isTouchEnabled;
 
         isVRMode = PlayerPrefs.GetInt("VRMode", 0) == 1;
-        isTouchEnabled = !isVRMode && (PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+        isTouchEnabled = !isVRMode && (PlayerPrefs.GetInt("TouchEnabled", 1) == 1);
 
         SetTouchTracking(isTouchEnabled && isActiveAndEnabled);
         ResetTouchLookState();
 
-        if (isVRMode || isTouchEnabled)
+        if (prevVR != isVRMode || prevTouch != isTouchEnabled)
         {
-            EnsureGyroSensorsEnabled();
-
-            if (!prevVR && !prevTouch)
-            {
-                hasCalibratedInitialPose = false;
-            }
             Recenter();
         }
-        else
+        else if (previousGyroSensitivity == 0f || gyroSensitivity == 0f)
         {
-            hasCalibratedInitialPose = false;
-            lastAppliedGyroRotation = Quaternion.identity;
-            transform.localRotation = Quaternion.identity;
+            ResetGyroTracking();
+        }
+        else if (isVRMode || isTouchEnabled)
+        {
+            // 把目前朝向當成新倍率的起點，避免將之前累積的轉角重新放大。
+            if (!Mathf.Approximately(previousGyroSensitivity, gyroSensitivity))
+            {
+                gyroOutputOrigin = lastAppliedGyroRotation;
+                hasCalibratedInitialPose = false;
+                continuousGyroYaw = 0f;
+            }
+            // 套用畫面模式時總管會先將相機歸零。
+            transform.localRotation = lastAppliedGyroRotation;
         }
     }
 
@@ -207,7 +215,7 @@ public class MagicWindowCamera : MonoBehaviour
             return;
         }
 
-        if (isVRMode || isTouchEnabled)
+        if ((isVRMode || isTouchEnabled) && gyroSensitivity > 0f)
         {
             TryRequestWebGyroPermission();
             EnsureGyroSensorsEnabled();
@@ -233,8 +241,8 @@ public class MagicWindowCamera : MonoBehaviour
         if (finalInput.sqrMagnitude > 0.01f)
         {
             ApplyInputDelta(
-                finalInput.x * currentFineTuneSpeed * Time.deltaTime,
-                finalInput.y * currentFineTuneSpeed * Time.deltaTime
+                finalInput.x * baseFineTuneSpeed * Time.deltaTime,
+                finalInput.y * baseFineTuneSpeed * Time.deltaTime
             );
         }
 
@@ -362,13 +370,41 @@ public class MagicWindowCamera : MonoBehaviour
         Quaternion orientedGyro = ConvertToUnityLandscapeRotation(deviceAttitude);
         Quaternion calibratedGyro = gyroCalibrationOffset * orientedGyro;
 
-        if (Mathf.Abs(gyroSensitivity - 1.0f) > 0.01f)
-        {
-            calibratedGyro = Quaternion.SlerpUnclamped(Quaternion.identity, calibratedGyro, gyroSensitivity);
-        }
+        Quaternion target = gyroOutputOrigin * ScaleGyroRotation(calibratedGyro);
+        lastAppliedGyroRotation = SmoothGyroRotation(target, Time.unscaledDeltaTime);
+        transform.localRotation = lastAppliedGyroRotation;
+    }
 
-        transform.localRotation = calibratedGyro;
-        lastAppliedGyroRotation = calibratedGyro;
+    private Quaternion ScaleGyroRotation(Quaternion rotation)
+    {
+        // 水平轉角需跨過 ±180° 仍連續。其餘傾斜用四元數處理，避免拆成歐拉角。
+        float yaw = 2f * Mathf.Atan2(rotation.y, rotation.w) * Mathf.Rad2Deg;
+        continuousGyroYaw += Mathf.DeltaAngle(continuousGyroYaw, yaw);
+        if (gyroSensitivity == 1f) return rotation;
+
+        Quaternion tilt = Quaternion.AngleAxis(-yaw, Vector3.up) * rotation;
+        return Quaternion.AngleAxis(continuousGyroYaw * gyroSensitivity, Vector3.up) *
+               Quaternion.SlerpUnclamped(Quaternion.identity, tilt, gyroSensitivity);
+    }
+
+    private Quaternion SmoothGyroRotation(Quaternion target, float deltaTime)
+    {
+        if (gyroSmoothingTime <= 0f) return target;
+
+        // 時間常數不隨幀率改變。小幅振動平滑處理，快速轉頭則限制跟隨的角度差。
+        float follow = 1f - Mathf.Exp(-deltaTime / gyroSmoothingTime);
+        float angle = Quaternion.Angle(lastAppliedGyroRotation, target);
+        if (angle > 1f) follow = Mathf.Max(follow, 1f - 1f / angle);
+        return Quaternion.Slerp(lastAppliedGyroRotation, target, follow);
+    }
+
+    private void ResetGyroTracking()
+    {
+        hasCalibratedInitialPose = false;
+        continuousGyroYaw = 0f;
+        gyroOutputOrigin = Quaternion.identity;
+        lastAppliedGyroRotation = Quaternion.identity;
+        transform.localRotation = Quaternion.identity;
     }
 
     private Quaternion ConvertToUnityLandscapeRotation(Quaternion deviceAttitude)
@@ -406,7 +442,7 @@ public class MagicWindowCamera : MonoBehaviour
         Vector2 mouseDelta = Mouse.current.delta.ReadValue();
         if (mouseDelta.sqrMagnitude > 0.0001f)
         {
-            ApplyInputDelta(mouseDelta.x * currentMouseSensitivity, mouseDelta.y * currentMouseSensitivity);
+            ApplyInputDelta(mouseDelta.x * mouseLookSensitivity, mouseDelta.y * mouseLookSensitivity);
         }
     }
 
@@ -421,6 +457,14 @@ public class MagicWindowCamera : MonoBehaviour
 
     private void HandleDirectTouch()
     {
+        var resolution = new Vector2Int(Mathf.Max(1, Screen.width), Mathf.Max(1, Screen.height));
+        if (dragResolution != resolution)
+        {
+            // 螢幕旋轉或 WebGL 改變畫布大小後，舊指位與新指位不在同一個座標系。
+            ResetTouchLookState();
+            dragResolution = resolution;
+        }
+        if (currentTouchSensitivity == 0f) return;
         ReadDragPosition();
 
         // 只平滑尚未套用的角度。沒有新取樣時仍可平順補足位移，不對像素差再乘一次幀時間。
@@ -494,7 +538,10 @@ public class MagicWindowCamera : MonoBehaviour
 
     private void AccumulateDrag(Vector2 position)
     {
-        pendingLookDegrees += (position - lastDragPosition) * currentTouchSensitivity;
+        Vector2 delta = position - lastDragPosition;
+        delta.x *= 1920f / dragResolution.x;
+        delta.y *= 1080f / dragResolution.y;
+        pendingLookDegrees += delta * currentTouchSensitivity;
         lastDragPosition = position;
     }
 
@@ -532,23 +579,20 @@ public class MagicWindowCamera : MonoBehaviour
         joystickYaw = 0f;
         joystickPitch = 0f;
         ResetTouchLookState();
+        ResetGyroTracking();
 
         if (cameraPivot != null)
         {
             cameraPivot.localRotation = Quaternion.identity;
         }
 
-        if (isVRMode || isTouchEnabled)
+        if ((isVRMode || isTouchEnabled) && gyroSensitivity > 0f)
         {
             EnsureGyroSensorsEnabled();
             if (TryReadValidDeviceAttitude(out Quaternion deviceAttitude))
             {
                 hasCalibratedInitialPose = true;
                 CalibrateGyroWithAttitude(deviceAttitude);
-            }
-            else
-            {
-                hasCalibratedInitialPose = false;
             }
         }
 
@@ -563,10 +607,6 @@ public class MagicWindowCamera : MonoBehaviour
                     xrInputSubsystems[i].TryRecenter();
                 }
             }
-        }
-        else if (!isTouchEnabled)
-        {
-            transform.localRotation = Quaternion.identity;
         }
     }
 }
