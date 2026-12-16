@@ -59,6 +59,7 @@ public class GameModeManager : MonoBehaviour
     public float vrTaskPanelWidthOverride = 0f;
 
     private Camera rightEyeCamera;
+    public Camera RightEyeCamera => isVRModeActive ? rightEyeCamera : null;
     private GameObject menuEyeRig;
     private Transform originalCanvasParent;
     private Coroutine rebuildCoroutine;

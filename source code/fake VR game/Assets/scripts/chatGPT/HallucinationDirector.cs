@@ -1,9 +1,9 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>Schedules brief image or model apparitions for a selected experience mode.</summary>
+[DefaultExecutionOrder(150)] // 等玩家移動與左右眼位置同步後再定位。
 public class HallucinationDirector : MonoBehaviour
 {
     public enum CueType { Sprite2D, Model3D }
@@ -16,10 +16,16 @@ public class HallucinationDirector : MonoBehaviour
         public Sprite sprite;
         public GameObject modelPrefab;
         [Min(0f)] public float selectionWeight = 1f;
+        [Tooltip("本體可見秒數。驚嚇包含現身、撲近與停留，不含殘影。")]
         [Min(0.1f)] public float lifetimeSeconds = 2f;
-        [Tooltip("Spawn this cue close to the camera for a brief startling appearance.")]
+        [Tooltip("先在正前方現身，再躍向玩家並留下殘影。")]
         public bool closeAppearance;
+        [Tooltip("持續轉向玩家。貼圖正面為 -Z，模型正面為 +Z。")]
         public bool faceCamera = true;
+        [Tooltip("對準視線的位置，相對於物件原點，以縮放後的公尺計算。例如腳底為原點的模型，Y 可填入臉部高度。")]
+        public Vector3 focusOffset;
+        [Tooltip("模型正面若朝 -Z，填 180。")]
+        public float facingYawOffset;
     }
 
     [Header("Mode gate")]
@@ -34,12 +40,27 @@ public class HallucinationDirector : MonoBehaviour
     [SerializeField] private Vector2 normalViewportX = new Vector2(0.18f, 0.82f);
     [SerializeField] private Vector2 normalViewportY = new Vector2(0.16f, 0.84f);
     [SerializeField] private Vector2 normalDistance = new Vector2(5f, 12f);
-    [SerializeField] private Vector2 closeDistance = new Vector2(1.2f, 2.4f);
+    [Header("Jump scare")]
+    [SerializeField, Min(0.5f)] private float jumpStartDistance = 4.5f;
+    [Tooltip("撲近後焦點與玩家眼睛的距離範圍（公尺）。")]
+    [SerializeField] private Vector2 closeDistance = new Vector2(0.48f, 0.54f);
+    [SerializeField, Min(0f)] private float jumpHeight = 0.22f;
+    [SerializeField, Min(0f)] private float afterimageSeconds = 0.85f;
+    [SerializeField, Range(0f, 1f)] private float afterimageStrength = 0.75f;
+    [SerializeField] private Shader afterimageShader;
 
-    private readonly List<GameObject> activeAppearances = new List<GameObject>();
+    private sealed class Appearance
+    {
+        public HallucinationCue cue;
+        public GameObject body;
+        public float startTime, startDistance, endDistance;
+        public HallucinationAfterimage echo;
+    }
+
+    private readonly List<Appearance> activeAppearances = new List<Appearance>();
     private float nextCueTime;
 
-    private void Start()
+    private void OnEnable()
     {
         if (playerCamera == null) playerCamera = Camera.main;
         ScheduleNextCue();
@@ -48,32 +69,48 @@ public class HallucinationDirector : MonoBehaviour
     public void SetModeActive(bool active)
     {
         enabled = active;
-        if (active)
+    }
+
+    private void OnDisable() => ClearAppearances();
+
+    private void ClearAppearances()
+    {
+        for (int i = activeAppearances.Count - 1; i >= 0; i--) RemoveAppearance(i);
+    }
+
+    private void RemoveAppearance(int index)
+    {
+        Appearance current = activeAppearances[index];
+        current.echo?.Dispose();
+        if (current.body != null) Destroy(current.body);
+        activeAppearances.RemoveAt(index);
+    }
+
+    private bool InMode => !onlyInSelectedMode || PlayerPrefs.GetInt("SelectedDefect", 0) == requiredDefectId;
+
+    private void LateUpdate()
+    {
+        if (!InMode || DialogueManager.IsDialogueOpen)
         {
-            ScheduleNextCue();
+            ClearAppearances();
+            return;
+        }
+        if (Time.timeScale <= 0f) return;
+        if (playerCamera == null) playerCamera = Camera.main;
+        if (playerCamera == null)
+        {
+            ClearAppearances();
             return;
         }
 
-        StopAllCoroutines();
-        foreach (GameObject appearance in activeAppearances)
-            if (appearance != null) Destroy(appearance);
-        activeAppearances.Clear();
-    }
-
-    private void Update()
-    {
-        activeAppearances.RemoveAll(item => item == null);
-        if (onlyInSelectedMode && PlayerPrefs.GetInt("SelectedDefect", 0) != requiredDefectId)
-            return;
-        if (Time.timeScale <= 0f || DialogueManager.IsDialogueOpen)
-            return;
-        if (Time.time < nextCueTime || activeAppearances.Count >= maxConcurrentAppearances)
-            return;
-
-        HallucinationCue cue = PickCue();
-        if (cue != null && playerCamera != null)
-            StartCoroutine(ShowCue(cue));
-        ScheduleNextCue();
+        if (Time.time >= nextCueTime && activeAppearances.Count < maxConcurrentAppearances)
+        {
+            HallucinationCue cue = PickCue();
+            if (cue != null) ShowCue(cue);
+            ScheduleNextCue();
+        }
+        for (int i = activeAppearances.Count - 1; i >= 0; i--)
+            if (!UpdateAppearance(activeAppearances[i])) RemoveAppearance(i);
     }
 
     private HallucinationCue PickCue()
@@ -98,45 +135,137 @@ public class HallucinationDirector : MonoBehaviour
         return cue.type == CueType.Sprite2D ? cue.sprite != null : cue.modelPrefab != null;
     }
 
-    private IEnumerator ShowCue(HallucinationCue cue)
+    private Camera RightEye
     {
-        float distance = cue.closeAppearance
-            ? UnityEngine.Random.Range(closeDistance.x, closeDistance.y)
-            : UnityEngine.Random.Range(normalDistance.x, normalDistance.y);
-        Vector3 viewport = new Vector3(
-            UnityEngine.Random.Range(normalViewportX.x, normalViewportX.y),
-            UnityEngine.Random.Range(normalViewportY.x, normalViewportY.y),
-            distance);
-        Vector3 position = playerCamera.ViewportToWorldPoint(viewport);
+        get
+        {
+            GameModeManager manager = GameModeManager.Instance;
+            return manager != null && manager.mainCamera == playerCamera ? manager.RightEyeCamera : null;
+        }
+    }
 
-        GameObject appearance;
+    private Vector3 EyeCenter
+    {
+        get
+        {
+            Camera right = RightEye;
+            Vector3 left = playerCamera.transform.position;
+            return right == null ? left : (left + right.transform.position) * 0.5f;
+        }
+    }
+
+    private void ShowCue(HallucinationCue cue)
+    {
+        var current = new Appearance { cue = cue, startTime = Time.time };
+        Transform view = playerCamera.transform;
+        Vector3 focus;
+        if (cue.closeAppearance)
+        {
+            float minimum = Mathf.Max(playerCamera.nearClipPlane + 0.18f, RightEye != null ? 0.65f : 0.3f);
+            current.endDistance = Mathf.Max(minimum, UnityEngine.Random.Range(closeDistance.x, closeDistance.y));
+            current.startDistance = Mathf.Max(current.endDistance + 0.5f, jumpStartDistance);
+            // 牆面很近時縮短助跑距離，避免整段動作都藏在牆後。
+            if (Physics.Raycast(EyeCenter, view.forward, out RaycastHit hit, current.startDistance + 0.3f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                current.startDistance = Mathf.Min(current.startDistance, hit.distance - 0.3f);
+                if (current.startDistance <= current.endDistance + 0.25f) return;
+            }
+            focus = EyeCenter + view.forward * current.startDistance;
+        }
+        else
+        {
+            focus = playerCamera.ViewportToWorldPoint(new Vector3(
+                UnityEngine.Random.Range(normalViewportX.x, normalViewportX.y),
+                UnityEngine.Random.Range(normalViewportY.x, normalViewportY.y),
+                UnityEngine.Random.Range(normalDistance.x, normalDistance.y))) + (EyeCenter - view.position);
+        }
+
+        Quaternion rotation = cue.type == CueType.Sprite2D ? view.rotation : cue.modelPrefab.transform.rotation;
+        if (cue.faceCamera) rotation = FacingRotation(cue, focus, rotation);
+        Vector3 position = focus - rotation * cue.focusOffset;
         if (cue.type == CueType.Sprite2D)
         {
-            appearance = new GameObject("Hallucination_" + cue.cueName);
-            appearance.transform.position = position;
-            appearance.transform.rotation = playerCamera.transform.rotation;
-            SpriteRenderer spriteRenderer = appearance.AddComponent<SpriteRenderer>();
+            current.body = new GameObject();
+            current.body.transform.SetPositionAndRotation(position, rotation);
+            SpriteRenderer spriteRenderer = current.body.AddComponent<SpriteRenderer>();
             spriteRenderer.sprite = cue.sprite;
-            spriteRenderer.color = Color.white;
             spriteRenderer.sortingOrder = 20;
         }
         else
         {
-            Quaternion rotation = cue.faceCamera
-                ? Quaternion.LookRotation(playerCamera.transform.position - position, Vector3.up)
-                : cue.modelPrefab.transform.rotation;
-            appearance = Instantiate(cue.modelPrefab, position, rotation);
-            appearance.name = "Hallucination_" + cue.cueName;
+            current.body = Instantiate(cue.modelPrefab, position, rotation);
+        }
+        current.body.name = "Hallucination_" + cue.cueName;
+        activeAppearances.Add(current);
+    }
+
+    private Quaternion FacingRotation(HallucinationCue cue, Vector3 focus, Quaternion fallback)
+    {
+        Vector3 towardPlayer = EyeCenter - focus;
+        if (towardPlayer.sqrMagnitude < 0.000001f) return fallback;
+        Vector3 up = cue.closeAppearance ? playerCamera.transform.up : Vector3.up;
+        if (cue.type == CueType.Sprite2D) towardPlayer = -towardPlayer;
+        return Quaternion.LookRotation(towardPlayer, up) * Quaternion.Euler(0f, cue.facingYawOffset, 0f);
+    }
+
+    private bool UpdateAppearance(Appearance current)
+    {
+        HallucinationCue cue = current.cue;
+        float elapsed = Time.time - current.startTime;
+        float duration = Mathf.Max(0.1f, cue.lifetimeSeconds);
+        if (current.body == null) return false;
+        Transform body = current.body.transform;
+        if (!cue.closeAppearance)
+        {
+            if (elapsed >= duration) return false;
+            if (cue.faceCamera)
+            {
+                Vector3 focus = body.position + body.rotation * cue.focusOffset;
+                Quaternion rotation = FacingRotation(cue, focus, body.rotation);
+                body.SetPositionAndRotation(focus - rotation * cue.focusOffset, rotation);
+            }
+            return true;
         }
 
-        activeAppearances.Add(appearance);
-        yield return new WaitForSeconds(cue.lifetimeSeconds);
-        if (appearance != null)
+        // 前 28% 現身，中段沿拋物線撲近，最後 26% 停在眼前。
+        // 用倒數深度內插，讓最後幾幀仍看得出逐漸放大的臉。
+        Transform view = playerCamera.transform;
+        float jump = Mathf.InverseLerp(0.28f, 0.74f, elapsed / duration);
+        if (current.body.activeSelf)
         {
-            activeAppearances.Remove(appearance);
-            Destroy(appearance);
+            float progress = Mathf.SmoothStep(0f, 1f, jump * jump);
+            float distance = 1f / Mathf.Lerp(1f / current.startDistance, 1f / current.endDistance, progress);
+            Vector3 target = EyeCenter + view.forward * distance + view.up * (4f * jumpHeight * jump * (1f - jump));
+            Quaternion rotation = cue.faceCamera ? FacingRotation(cue, target, body.rotation) : body.rotation;
+            body.SetPositionAndRotation(target - rotation * cue.focusOffset, rotation);
+
+            if (jump >= 1f && current.echo == null && afterimageStrength > 0f && afterimageSeconds > 0f && afterimageShader != null)
+                current.echo = new HallucinationAfterimage(current.body, afterimageShader, playerCamera, EyeCenter);
+            if (elapsed >= duration) current.body.SetActive(false);
         }
+
+        if (current.echo == null) return elapsed < duration;
+        float fade = Mathf.Clamp01((elapsed - duration) / Mathf.Max(0.001f, afterimageSeconds));
+        if (fade >= 1f) return false;
+        float strength = afterimageStrength * (1f - fade) * (1f - fade * fade);
+        current.echo.Draw(EyeCenter, view.rotation, current.endDistance, fade, strength, elapsed < duration);
+        return true;
     }
+
+#if UNITY_EDITOR
+    [ContextMenu("測試撲近驚嚇（播放模式）")]
+    private void PreviewJumpScare()
+    {
+        if (!Application.isPlaying || !isActiveAndEnabled || !InMode || playerCamera == null ||
+            Time.timeScale <= 0f || DialogueManager.IsDialogueOpen || activeAppearances.Count >= maxConcurrentAppearances)
+            return;
+        HallucinationCue cue = cues.Find(item => item != null && item.closeAppearance && IsCueUsable(item));
+        if (cue == null) return;
+        ShowCue(cue);
+        ScheduleNextCue();
+    }
+#endif
 
     private void ScheduleNextCue()
     {

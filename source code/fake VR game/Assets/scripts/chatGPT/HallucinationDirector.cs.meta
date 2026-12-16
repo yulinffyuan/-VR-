@@ -3,7 +3,8 @@ guid: a21f4791463e41d6a57f0e35c82e40b1
 MonoImporter:
   externalObjects: {}
   serializedVersion: 2
-  defaultReferences: []
+  defaultReferences:
+  - afterimageShader: {fileID: 4800000, guid: 2a2d8b4664b04e61ba2bf636ce798784, type: 3}
   executionOrder: 0
   icon: {instanceID: 0}
   userData:
