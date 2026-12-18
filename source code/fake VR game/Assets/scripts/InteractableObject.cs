@@ -15,6 +15,7 @@ public class InteractableObject : MonoBehaviour
     [Header("互動狀態設定")]
     [Tooltip("是否允許玩家目前與此物體互動")]
     public bool isInteractable = true;
+    internal System.Action<InteractableObject> RuntimeInteraction { get; set; }
 
     [Header("動態提示文字設定")]
     [Tooltip("預設顯示在準心旁的動作文字（例如：檢視書本、拿起筆）")]
@@ -73,6 +74,11 @@ public class InteractableObject : MonoBehaviour
     public void TriggerInteract()
     {
         if (!isInteractable) return;
+        if (RuntimeInteraction != null)
+        {
+            RuntimeInteraction(this);
+            return;
+        }
 
         Debug.Log($"[互動觸發] 玩家與「{gameObject.name}」互動：{GetCurrentPrompt()}");
         onInteract?.Invoke();

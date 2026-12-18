@@ -26,6 +26,16 @@ public class HallucinationDirector : MonoBehaviour
         public Vector3 focusOffset;
         [Tooltip("模型正面若朝 -Z，填 180。")]
         public float facingYawOffset;
+
+        [Header("幻覺音效（可留空）")]
+        [Tooltip("幻覺實際出現時播放。")]
+        public AudioClip appearClip;
+        [Tooltip("勾選 Close Appearance 時，撲到眼前的瞬間播放一次。")]
+        public AudioClip jumpScareClip;
+        [Tooltip("本體自然消失時播放，不等殘影淡出。對話或切換模式中斷時不播放。")]
+        public AudioClip disappearClip;
+        [Tooltip("這個幻覺的三種音效共用此音量，仍受遊戲總音量控制。")]
+        [Range(0f, 1f)] public float audioVolume = 0.65f;
     }
 
     [Header("Mode gate")]
@@ -54,10 +64,14 @@ public class HallucinationDirector : MonoBehaviour
         public HallucinationCue cue;
         public GameObject body;
         public float startTime, startDistance, endDistance;
+        public bool impacted;
+        public Vector3 Focus => body.transform.position + body.transform.rotation * cue.focusOffset;
         public HallucinationAfterimage echo;
     }
 
     private readonly List<Appearance> activeAppearances = new List<Appearance>();
+    private readonly List<(AudioSource source, Appearance owner)> cueSounds = new List<(AudioSource, Appearance)>();
+    private bool audioPaused;
     private float nextCueTime;
 
     private void OnEnable()
@@ -76,6 +90,14 @@ public class HallucinationDirector : MonoBehaviour
     private void ClearAppearances()
     {
         for (int i = activeAppearances.Count - 1; i >= 0; i--) RemoveAppearance(i);
+        foreach (var sound in cueSounds)
+        {
+            if (sound.source == null) continue;
+            sound.source.Stop();
+            Destroy(sound.source.gameObject);
+        }
+        cueSounds.Clear();
+        audioPaused = false;
     }
 
     private void RemoveAppearance(int index)
@@ -95,7 +117,18 @@ public class HallucinationDirector : MonoBehaviour
             ClearAppearances();
             return;
         }
-        if (Time.timeScale <= 0f) return;
+        bool paused = Time.timeScale <= 0f;
+        if (paused != audioPaused)
+        {
+            audioPaused = paused;
+            foreach (var sound in cueSounds)
+            {
+                if (sound.source == null) continue;
+                if (paused) sound.source.Pause();
+                else sound.source.UnPause();
+            }
+        }
+        if (paused) return;
         if (playerCamera == null) playerCamera = Camera.main;
         if (playerCamera == null)
         {
@@ -111,6 +144,43 @@ public class HallucinationDirector : MonoBehaviour
         }
         for (int i = activeAppearances.Count - 1; i >= 0; i--)
             if (!UpdateAppearance(activeAppearances[i])) RemoveAppearance(i);
+        UpdateCueSounds();
+    }
+
+    private void PlayCueSound(Appearance owner, AudioClip clip)
+    {
+        if (clip == null || owner.cue.audioVolume <= 0f) return;
+
+        // 音源獨立於本體，撲近時跟隨焦點，本體隱藏或銷毀後仍可播完尾音。
+        var obj = new GameObject("HallucinationAudio_" + owner.cue.cueName);
+        obj.transform.SetParent(transform, false);
+        obj.transform.position = owner.Focus;
+        var source = obj.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.spatialBlend = 1f;
+        source.dopplerLevel = 0f;
+        source.rolloffMode = AudioRolloffMode.Linear;
+        source.minDistance = 2f;
+        source.maxDistance = 24f;
+        source.volume = owner.cue.audioVolume;
+        source.clip = clip;
+        source.Play();
+        cueSounds.Add((source, owner));
+    }
+
+    private void UpdateCueSounds()
+    {
+        for (int i = cueSounds.Count - 1; i >= 0; i--)
+        {
+            var (source, owner) = cueSounds[i];
+            if (source == null || (!source.isPlaying && source.clip.loadState != AudioDataLoadState.Loading))
+            {
+                if (source != null) Destroy(source.gameObject);
+                cueSounds.RemoveAt(i);
+                continue;
+            }
+            if (owner.body != null && owner.body.activeSelf) source.transform.position = owner.Focus;
+        }
     }
 
     private HallucinationCue PickCue()
@@ -198,6 +268,7 @@ public class HallucinationDirector : MonoBehaviour
         }
         current.body.name = "Hallucination_" + cue.cueName;
         activeAppearances.Add(current);
+        PlayCueSound(current, cue.appearClip);
     }
 
     private Quaternion FacingRotation(HallucinationCue cue, Vector3 focus, Quaternion fallback)
@@ -218,10 +289,14 @@ public class HallucinationDirector : MonoBehaviour
         Transform body = current.body.transform;
         if (!cue.closeAppearance)
         {
-            if (elapsed >= duration) return false;
+            if (elapsed >= duration)
+            {
+                PlayCueSound(current, cue.disappearClip);
+                return false;
+            }
             if (cue.faceCamera)
             {
-                Vector3 focus = body.position + body.rotation * cue.focusOffset;
+                Vector3 focus = current.Focus;
                 Quaternion rotation = FacingRotation(cue, focus, body.rotation);
                 body.SetPositionAndRotation(focus - rotation * cue.focusOffset, rotation);
             }
@@ -240,9 +315,18 @@ public class HallucinationDirector : MonoBehaviour
             Quaternion rotation = cue.faceCamera ? FacingRotation(cue, target, body.rotation) : body.rotation;
             body.SetPositionAndRotation(target - rotation * cue.focusOffset, rotation);
 
-            if (jump >= 1f && current.echo == null && afterimageStrength > 0f && afterimageSeconds > 0f && afterimageShader != null)
-                current.echo = new HallucinationAfterimage(current.body, afterimageShader, playerCamera, EyeCenter);
-            if (elapsed >= duration) current.body.SetActive(false);
+            if (jump >= 1f && !current.impacted)
+            {
+                current.impacted = true;
+                PlayCueSound(current, cue.jumpScareClip);
+                if (afterimageStrength > 0f && afterimageSeconds > 0f && afterimageShader != null)
+                    current.echo = new HallucinationAfterimage(current.body, afterimageShader, playerCamera, EyeCenter);
+            }
+            if (elapsed >= duration)
+            {
+                PlayCueSound(current, cue.disappearClip);
+                current.body.SetActive(false);
+            }
         }
 
         if (current.echo == null) return elapsed < duration;

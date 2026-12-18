@@ -189,6 +189,8 @@ public class ClassroomDeskRandomizer : MonoBehaviour
     private readonly List<GameObject> spawnedDesks = new List<GameObject>();
     private GameObject currentTargetDeskObj;
     private readonly List<GameObject> currentDistractorObjs = new List<GameObject>();
+    internal GameObject TargetDesk => currentTargetDeskObj;
+    internal IReadOnlyList<GameObject> DistractorDesks => currentDistractorObjs;
     private int lastSyncedTaskStep = -999;
 
     void Awake()
@@ -275,6 +277,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
     /// </summary>
     public void TriggerReshuffleForNextStage()
     {
+        if (PlayerPrefs.GetInt("SelectedDefect", 0) == VisualEffectManager.PsychosisDefectId) return;
         GenerateClassroomLayout(isEditorPreview: false);
         lastSyncedTaskStep = -999;
     }
@@ -959,7 +962,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
         return copy;
     }
 
-    private Transform GetOrCreateWaypointAnchor(Transform parentDesk)
+    internal Transform GetOrCreateWaypointAnchor(Transform parentDesk)
     {
         Transform existing = parentDesk.Find("Waypoint_Anchor");
         if (existing != null)

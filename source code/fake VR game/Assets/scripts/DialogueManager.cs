@@ -46,13 +46,23 @@ public class DialogueManager : MonoBehaviour
 {
     public static DialogueManager Instance { get; private set; }
 
-    public static bool IsDialogueOpen => Instance != null && Instance.isOpen;
+    private bool showingNote;
+    public static bool IsDialogueOpen => Instance != null && (Instance.isOpen || Instance.showingNote);
+
+    internal void SetNoteOpen(bool open)
+    {
+        showingNote = open;
+        if (open) dialogueCanvasGroup.alpha = 0f;
+        else lastDialogueClosedTime = Time.unscaledTime;
+        TaskManager.Instance?.RefreshPanelVisibility();
+        SetTouchUIVisible(!open && !PauseMenuManager.IsMenuOpen && PlayerPrefs.GetInt("TouchEnabled", 0) == 1);
+    }
 
     /// <summary>
     /// 供 GazeInteractor 與觸發器檢查：對話未開啟，且距離上次關閉對話已超過冷卻時間（防止結束對話按鍵誤觸重開）
     /// </summary>
     public static bool CanStartNewDialogue =>
-        Instance == null || (!Instance.isOpen && (Time.unscaledTime - Instance.lastDialogueClosedTime >= Instance.retriggerCooldownSeconds));
+        Instance == null || (!IsDialogueOpen && (Time.unscaledTime - Instance.lastDialogueClosedTime >= Instance.retriggerCooldownSeconds));
 
     [Header("對話框 UI 參考")]
     public CanvasGroup dialogueCanvasGroup;
@@ -87,6 +97,25 @@ public class DialogueManager : MonoBehaviour
     private Action onDialogueCompleteCallback;
     private Action<DialogueLine> onLineStartedCallback;
     private Coroutine typingCoroutine;
+    private DialogueNameOverlap nameOverlay;
+
+    // 僅在指定台詞的 onLineStarted 回呼啟用，不改對話資料或下一句的打字設定。
+    internal void OverlayName(string heard, string spoken, float start, float duration, float opacity)
+    {
+        ClearNameOverlay();
+        nameOverlay = new DialogueNameOverlap(heard, spoken, start, duration, opacity);
+    }
+
+    private void LateUpdate()
+    {
+        if (nameOverlay != null && !nameOverlay.Refresh()) ClearNameOverlay();
+    }
+
+    private void ClearNameOverlay()
+    {
+        nameOverlay?.Clear();
+        nameOverlay = null;
+    }
 
     private NPCBehaviorController activeSpeakerNpc;
     private DialogueFacePlayerMode activeDialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting;
@@ -160,6 +189,7 @@ public class DialogueManager : MonoBehaviour
 
     void OnDisable()
     {
+        ClearNameOverlay();
         if (advanceDialogueAction != null)
             advanceDialogueAction.action.Disable();
     }
@@ -249,6 +279,7 @@ public class DialogueManager : MonoBehaviour
         NPCBehaviorController speakerNpc = null,
         DialogueFacePlayerMode dialogueFaceMode = DialogueFacePlayerMode.FollowNPCSetting)
     {
+        if (showingNote) return;
         if (dialogueCanvasGroup == null || dialogueBodyText == null)
         {
             Debug.LogError("[DialogueManager] Dialogue Canvas Group 或 Dialogue Body Text 尚未在 Inspector 綁定！");
@@ -339,6 +370,7 @@ public class DialogueManager : MonoBehaviour
             return;
         }
 
+        ClearNameOverlay();
         DialogueLine line = lineQueue.Dequeue();
 
         bool isParanoidMode = IsParanoidActive();
@@ -388,7 +420,21 @@ public class DialogueManager : MonoBehaviour
             dialogueBodyText.ForceMeshUpdate();
 
             int totalVisibleChars = dialogueBodyText.textInfo.characterCount;
-            for (int i = 1; i <= totalVisibleChars; i++)
+            int firstCount = 1;
+            if (nameOverlay != null && nameOverlay.Bind(dialogueBodyText))
+            {
+                // 前半句照常打字，念到姓名時一次揭露整個名字，不讓兩層文字逐字錯開。
+                float started = Time.time;
+                while (nameOverlay != null && nameOverlay.Waiting)
+                {
+                    int typed = 1 + Mathf.FloorToInt((Time.time - started) / Mathf.Max(0.001f, typingInterval));
+                    dialogueBodyText.maxVisibleCharacters = Mathf.Min(typed, nameOverlay.First);
+                    yield return null;
+                }
+                if (nameOverlay != null) firstCount = nameOverlay.End;
+            }
+
+            for (int i = firstCount; i <= totalVisibleChars; i++)
             {
                 dialogueBodyText.maxVisibleCharacters = i;
                 yield return new WaitForSecondsRealtime(typingInterval);
@@ -400,6 +446,7 @@ public class DialogueManager : MonoBehaviour
 
     public void CloseDialogue()
     {
+        ClearNameOverlay();
         if (typingCoroutine != null) StopCoroutine(typingCoroutine);
         isTyping = false;
         isOpen = false;

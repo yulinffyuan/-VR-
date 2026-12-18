@@ -26,6 +26,12 @@ public sealed class DialogueCardView : MonoBehaviour
     [SerializeField] private Sprite next;
     [SerializeField] private Sprite finish;
 
+    // 讓任務的對話延伸介面沿用同一套圖示。
+    internal Sprite ThoughtIcon => thought;
+    internal Sprite SpeechIcon => speech;
+    internal Sprite NextIcon => next;
+    internal Sprite CheckIcon => finish;
+
     private bool layoutDirty;
 
     public void ShowLine(TMP_Text speaker, int index, int count)

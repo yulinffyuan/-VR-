@@ -48,6 +48,9 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
     private CanvasGroup bgCanvasGroup;
     private Vector2 defaultRestingPos;
     private Vector2 pointerDownLocalPos;
+    private TouchSprintButton sprintButton;
+    internal Vector2 DesiredCenter => isDragging ? pointerDownLocalPos : defaultRestingPos;
+    private static bool InputBlocked => Time.timeScale == 0f || DialogueManager.IsDialogueOpen || PauseMenuManager.IsMenuOpen;
 
     private bool isDragging = false;
     private int activeTouchId = -1;
@@ -57,6 +60,7 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
     {
         touchZoneRect = GetComponent<RectTransform>();
         parentCanvas = GetComponentInParent<Canvas>();
+        sprintButton = GetComponent<TouchSprintButton>();
 
         if (joystickBG != null)
         {
@@ -84,12 +88,17 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         ResetJoystick();
     }
 
+    private void OnApplicationFocus(bool focused)
+    {
+        if (!focused && isDragging) ResetJoystick();
+    }
+
     void Update()
     {
         if (touchZoneRect == null || joystickBG == null) return;
 
         // 暫停或對話期間強制歸零搖桿狀態
-        if (Time.timeScale == 0f || DialogueManager.IsDialogueOpen)
+        if (InputBlocked)
         {
             if (isDragging) ResetJoystick();
             return;
@@ -132,7 +141,8 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         for (int i = 0; i < touches.Count; i++)
         {
             var t = touches[i];
-            if (!t.press.isPressed) continue;
+            // 只接手新按下的手指，恢復遊戲時不可把仍按著的暫停鍵或衝刺鍵當成搖桿。
+            if (!t.press.isPressed || !t.press.wasPressedThisFrame) continue;
 
             int tid = t.touchId.ReadValue();
             if (tid == MagicWindowCamera.ActiveLookTouchId) continue;
@@ -152,7 +162,7 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
 
     public void OnPointerDown(PointerEventData eventData)
     {
-        if (touchZoneRect == null || joystickBG == null) return;
+        if (InputBlocked || touchZoneRect == null || joystickBG == null) return;
 
         // 已有手指正在操控搖桿時，忽略第二根手指的誤觸，防止中心點跳動
         if (isDragging) return;
@@ -244,7 +254,8 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
             touchZoneRect, anchorScreenPos, cam, out Vector2 localAnchor))
         {
             pointerDownLocalPos = localAnchor;
-            joystickBG.anchoredPosition = localAnchor;
+            if (sprintButton == null) joystickBG.anchoredPosition = localAnchor;
+            else sprintButton.Layout();
         }
 
         if (bgCanvasGroup != null)
@@ -258,7 +269,9 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(
             touchZoneRect, screenPos, cam, out Vector2 currentLocalPos))
         {
-            Vector2 delta = currentLocalPos - pointerDownLocalPos;
+            // 用原始觸點判斷上推，底盤避讓任務卡時不可改變移動向量。
+            Vector2 delta = (currentLocalPos - pointerDownLocalPos) / Mathf.Max(0.01f, joystickBG.localScale.x);
+            if (sprintButton != null) sprintButton.UpdateGesture(delta);
             Vector2 clampedDelta = Vector2.ClampMagnitude(delta, movementRange);
 
             if (knob != null)
@@ -296,7 +309,7 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         for (int i = 0; i < results.Count; i++)
         {
             GameObject hitObj = results[i].gameObject;
-            if (hitObj == null || hitObj == gameObject || hitObj.transform.IsChildOf(transform))
+            if (hitObj == null || hitObj == gameObject)
                 continue;
 
             if (hitObj.GetComponentInParent<Selectable>() != null)
@@ -311,6 +324,7 @@ public class DynamicVirtualJoystick : OnScreenControl, IPointerDownHandler, IDra
         activeTouchId = -1;
         activePointerId = int.MinValue;
         ActiveJoystickTouchId = -1;
+        if (sprintButton != null) sprintButton.ResetState();
 
         SendValueToControl(Vector2.zero);
 

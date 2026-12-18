@@ -22,10 +22,7 @@ public class VisualEffectManager : MonoBehaviour
     public Volume paranoidVolume;
 
     [Header("思覺失調模式")]
-    [Tooltip("SelectedDefect = 10 時啟用。請將新模式的管理腳本拖入這些欄位。")]
-    [SerializeField] private HallucinationDirector hallucinationDirector;
-    [SerializeField] private PsychosisWhisperDirector psychosisWhisperDirector;
-    [SerializeField] private BurstEventManager burstEventManager;
+    [SerializeField] private LostUsbTaskController lostUsbTask;
 
     [Header("3D 遮罩與相機參考")]
     public GameObject migraineMaskObject;
@@ -133,8 +130,6 @@ public class VisualEffectManager : MonoBehaviour
         AkinetopsiaRenderFeature.effectIntensity = 0f;
         IsParanoidGlobalActive = false;
         IsPsychosisGlobalActive = false;
-
-        ResolvePsychosisComponents();
 
         int selectedDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
         Debug.Log("遊戲開始，載入障礙模式：" + selectedDefect);
@@ -327,26 +322,13 @@ public class VisualEffectManager : MonoBehaviour
         ApplyParanoidOverridesImmediate();
     }
 
-    private void ResolvePsychosisComponents()
-    {
-        if (hallucinationDirector == null)
-            hallucinationDirector = FindFirstObjectByType<HallucinationDirector>(FindObjectsInactive.Include);
-        if (psychosisWhisperDirector == null)
-            psychosisWhisperDirector = FindFirstObjectByType<PsychosisWhisperDirector>(FindObjectsInactive.Include);
-        if (burstEventManager == null)
-            burstEventManager = FindFirstObjectByType<BurstEventManager>(FindObjectsInactive.Include);
-    }
-
     private void ApplyPsychosisModeState(bool active)
     {
         if (psychosisComponentsInitialized && psychosisComponentsActive == active) return;
         psychosisComponentsActive = active;
         psychosisComponentsInitialized = true;
-        ResolvePsychosisComponents();
-
-        if (hallucinationDirector != null) hallucinationDirector.SetModeActive(active);
-        if (psychosisWhisperDirector != null) psychosisWhisperDirector.SetModeActive(active);
-        if (burstEventManager != null) burstEventManager.SetModeActive(active);
+        if (lostUsbTask != null)
+            lostUsbTask.enabled = active && PlayerPrefs.GetInt("SelectedDefect", 0) == PsychosisDefectId;
     }
 
     private void ApplyParanoidOverridesImmediate()

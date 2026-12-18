@@ -27,14 +27,15 @@ public sealed class TaskGuideView : MonoBehaviour
         // 第一列沿用 TaskManager 的步驟欄位，後續列按需複製並重用。
         // 每列獨立顯示，避免某一步的富文字標籤改變後面步驟的樣式。
         Transform template = manager.taskStepsText.transform.parent;
-        while (stepList.childCount < count)
+        int visible = finished ? count : Mathf.Min(step + 1, count);
+        while (stepList.childCount < visible)
             Instantiate(template, stepList, false);
 
         for (int i = 0; i < stepList.childCount; i++)
         {
             Transform row = stepList.GetChild(i);
-            row.gameObject.SetActive(i < count);
-            if (i >= count) continue;
+            row.gameObject.SetActive(i < visible);
+            if (i >= visible) continue;
 
             bool complete = i < done;
             bool current = !finished && i == step;

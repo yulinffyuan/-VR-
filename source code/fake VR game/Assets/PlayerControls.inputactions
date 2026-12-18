@@ -7,6 +7,15 @@
             "id": "c5a09025-cb56-49aa-af7c-e2c58cdf8288",
             "actions": [
                 {
+                    "name": "ReviewNote",
+                    "type": "Button",
+                    "id": "66d0fd8c-4207-45d2-a04e-93baffdd39a6",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
                     "name": "move",
                     "type": "Value",
                     "id": "7cf9a4f4-bf56-42b5-be62-6348ac471880",
@@ -14,6 +23,16 @@
                     "processors": "",
                     "interactions": "",
                     "initialStateCheck": true,
+                    "priority": 0
+                },
+                {
+                    "name": "Sprint",
+                    "type": "Button",
+                    "id": "20cbe20b-46e2-47b2-839d-26c850363b28",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false,
                     "priority": 0
                 },
                 {
@@ -58,6 +77,28 @@
                 }
             ],
             "bindings": [
+                {
+                    "name": "",
+                    "id": "5794d876-306a-4db6-8a94-5092aeb26920",
+                    "path": "<Keyboard>/tab",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "ReviewNote",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "5794d876-306a-4db6-8a94-5092aeb26921",
+                    "path": "<Gamepad>/buttonNorth",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "ReviewNote",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
                 {
                     "name": "",
                     "id": "0e10beb6-8fc7-4d54-9ea5-07a4b93d93e8",
@@ -123,6 +164,28 @@
                     "action": "move",
                     "isComposite": false,
                     "isPartOfComposite": true
+                },
+                {
+                    "name": "",
+                    "id": "81f416a9-2a53-414a-9bf3-deec99a2a2f2",
+                    "path": "<Keyboard>/leftShift",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Sprint",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "835ef5ce-0578-4572-8a75-c2d46599cb7f",
+                    "path": "<Gamepad>/leftShoulder",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Sprint",
+                    "isComposite": false,
+                    "isPartOfComposite": false
                 },
                 {
                     "name": "",

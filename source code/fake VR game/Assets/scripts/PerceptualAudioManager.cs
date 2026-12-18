@@ -415,10 +415,86 @@ public class PerceptualAudioManager : MonoBehaviour
         }
     }
 
+    private AudioSource secondVoice;
+    private float overlapStart, clerkGain, secondGain;
+    private bool overlapStarted, voicesPaused;
+
+    // 字幕與第二軌使用同一個播放位置。負值表示尚未念到姓名，沒有排程時回傳 null。
+    internal float? NameOverlapProgress
+    {
+        get
+        {
+            if (!secondVoice || !secondVoice.clip) return null;
+            return overlapStarted ? secondVoice.time / Mathf.Max(0.001f, secondVoice.clip.length) : -1f;
+        }
+    }
+
+    // 只由委託最後一句觸發，依實際播放位置對齊姓名，跳句會取消。
+    internal void OverlapSpokenName(AudioClip name, float start, float clerk, float other)
+    {
+        if (name == null || voiceSource == null || !voiceSource.isPlaying ||
+            start >= voiceSource.clip.length) return;
+
+        if (secondVoice == null)
+        {
+            var child = new GameObject("OverlappingName");
+            child.transform.SetParent(transform, false);
+            secondVoice = child.AddComponent<AudioSource>();
+            secondVoice.playOnAwake = false;
+            secondVoice.outputAudioMixerGroup = voiceSource.outputAudioMixerGroup;
+            secondVoice.spatialBlend = 0f;
+        }
+        secondVoice.clip = name;
+        overlapStart = Mathf.Max(0f, start);
+        clerkGain = Mathf.Clamp01(clerk);
+        secondGain = Mathf.Min(Mathf.Clamp01(other), 1f - clerkGain);
+        overlapStarted = false;
+    }
+
+    private void UpdateNameOverlap()
+    {
+        if (secondVoice == null || secondVoice.clip == null) return;
+        bool paused = Time.timeScale <= 0f;
+        if (paused != voicesPaused)
+        {
+            voicesPaused = paused;
+            if (paused) { voiceSource.Pause(); secondVoice.Pause(); }
+            else { voiceSource.UnPause(); secondVoice.UnPause(); }
+        }
+        if (paused) return;
+        if (!voiceSource.isPlaying || (overlapStarted && !secondVoice.isPlaying))
+        {
+            ClearNameOverlap();
+            return;
+        }
+
+        if (voiceSource.time < overlapStart) return;
+        if (!overlapStarted)
+        {
+            overlapStarted = true;
+            secondVoice.volume = 0f;
+            secondVoice.Play();
+        }
+        float t = secondVoice.time;
+        float blend = Mathf.SmoothStep(0f, 1f, Mathf.Min(t, secondVoice.clip.length - t) / 0.045f);
+        voiceSource.volume = npcVoiceBaseVolume * Mathf.Lerp(1f, clerkGain, blend);
+        secondVoice.volume = npcVoiceBaseVolume * secondGain * blend;
+    }
+
+    private void ClearNameOverlap()
+    {
+        if (secondVoice == null || secondVoice.clip == null) return;
+        secondVoice.Stop();
+        secondVoice.clip = null;
+        voicesPaused = false;
+        voiceSource.volume = npcVoiceBaseVolume;
+    }
+
     public void PlayNpcVoice(AudioClip clip)
     {
         if (voiceSource == null) return;
 
+        ClearNameOverlap();
         voiceSource.Stop();
         if (clip == null) return;
 
@@ -433,8 +509,8 @@ public class PerceptualAudioManager : MonoBehaviour
 
     public void StopNpcVoice()
     {
-        if (voiceSource != null && voiceSource.isPlaying)
-            voiceSource.Stop();
+        ClearNameOverlap();
+        if (voiceSource != null) voiceSource.Stop();
     }
 
     void Update()
@@ -449,6 +525,7 @@ public class PerceptualAudioManager : MonoBehaviour
 
         EvaluateTaskStepWhisperProgression(forceSync: false);
         UpdatePerceptualAudioDSP();
+        UpdateNameOverlap();
         UpdatePlayerFootsteps();
         UpdateParanoidWhispers();
     }

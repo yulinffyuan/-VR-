@@ -10,16 +10,28 @@ public class PlayerMovement : MonoBehaviour
     public InputActionReference moveAction;
 
     [Header("移動參數（固定不受視角靈敏度影響）")]
-    [Tooltip("玩家固定移動速度（預設 4.5，不隨觸屏、滑鼠或搖桿視角靈敏度改變）")]
+    [Tooltip("步行速度，不隨觸屏、滑鼠或搖桿視角靈敏度改變。")]
     public float fixedMoveSpeed = 4.5f;
     public float gravity = -9.81f;
 
+    [Header("衝刺")]
+    [SerializeField] private TouchSprintButton touchSprint;
+    [SerializeField, Min(1f)] private float sprintMultiplier = 1.6f;
+    [SerializeField, Min(1f)] private float vrSprintMultiplier = 1.3f;
+    [SerializeField, Min(0f)] private float accelerationSeconds = 0.2f;
+    [SerializeField, Min(0f)] private float decelerationSeconds = 0.15f;
+    [Tooltip("不允許衝刺的 SelectedDefect 編號，留空代表所有模式都能衝刺。")]
+    [SerializeField] private int[] sprintBlockedDefectIds = System.Array.Empty<int>();
+
+    private InputAction sprintAction;
+    private bool useVR, sprintAllowed, waitForRelease;
+    private float sprintBlend;
     private CharacterController controller;
     private Vector2 inputVector;
     private Vector3 velocity;
 
 #if UNITY_EDITOR
-    private GameViewKey forward, back, left, right;
+    private GameViewKey forward, back, left, right, shift;
 
     void OnGUI()
     {
@@ -31,14 +43,15 @@ public class PlayerMovement : MonoBehaviour
             case KeyCode.S: back.Observe(e, keyboard?.sKey); break;
             case KeyCode.A: left.Observe(e, keyboard?.aKey); break;
             case KeyCode.D: right.Observe(e, keyboard?.dKey); break;
+            case KeyCode.LeftShift: shift.Observe(e, keyboard?.leftShiftKey); break;
         }
     }
+#endif
 
     void OnApplicationFocus(bool focused)
     {
-        if (!focused) forward = back = left = right = default;
+        if (!focused) ResetSprint();
     }
-#endif
 
     void Start()
     {
@@ -53,26 +66,53 @@ public class PlayerMovement : MonoBehaviour
     }
 
     /// <summary>
-    /// 供 GameModeManager 與 PauseMenuManager 呼叫（移動速度維持固定，不再乘上視角靈敏度）
+    /// 速度與視角靈敏度分離。切換操作模式時取消上一次衝刺。
     /// </summary>
     public void RefreshSettings()
     {
-        // 移動速度固定使用 fixedMoveSpeed (4.5)，不受 JoystickSensitivity 影響
+        // 觸屏介面在 PC 模式會停用，切到手機前也要能取得左搖桿的衝刺狀態。
+        if (touchSprint == null)
+            touchSprint = FindAnyObjectByType<TouchSprintButton>(FindObjectsInactive.Include);
+        useVR = PlayerPrefs.GetInt("VRMode", 0) == 1;
+        int defect = PlayerPrefs.GetInt("SelectedDefect", 0);
+        sprintAllowed = System.Array.IndexOf(sprintBlockedDefectIds, defect) < 0;
+        ResetSprint();
+        if (touchSprint != null) touchSprint.SetAvailable(sprintAllowed && !useVR);
     }
 
     void OnEnable()
     {
-        if (moveAction != null && moveAction.action != null)
-            moveAction.action.Enable();
+        if (moveAction == null || moveAction.action == null) return;
+        moveAction.action.Enable();
+        sprintAction = moveAction.action.actionMap?.FindAction("Sprint");
+        sprintAction?.Enable();
     }
 
     void OnDisable()
     {
-#if UNITY_EDITOR
-        forward = back = left = right = default;
-#endif
+        ResetSprint();
+        sprintAction?.Disable();
         if (moveAction != null && moveAction.action != null)
             moveAction.action.Disable();
+    }
+
+    private void ResetSprint()
+    {
+        sprintBlend = 0f;
+        waitForRelease = sprintAction != null && sprintAction.IsPressed();
+        if (touchSprint != null) touchSprint.ResetState();
+#if UNITY_EDITOR
+        forward = back = left = right = shift = default;
+#endif
+    }
+
+    private float MovementSpeed(bool sprint)
+    {
+        float duration = sprint ? accelerationSeconds : decelerationSeconds;
+        float target = sprint ? 1f : 0f;
+        sprintBlend = duration <= 0f ? target :
+            Mathf.MoveTowards(sprintBlend, target, Time.deltaTime / duration);
+        return fixedMoveSpeed * Mathf.Lerp(1f, useVR ? vrSprintMultiplier : sprintMultiplier, sprintBlend);
     }
 
     private static bool IsDown(KeyControl key)
@@ -104,14 +144,17 @@ public class PlayerMovement : MonoBehaviour
 
     void Update()
     {
-#if UNITY_EDITOR
-        if (Time.timeScale == 0f || DialogueManager.IsDialogueOpen)
-            forward = back = left = right = default;
-#endif
+        bool blocked = DialogueManager.IsDialogueOpen || PauseMenuManager.IsMenuOpen;
+        if (Time.timeScale == 0f || cameraTransform == null || blocked) ResetSprint();
         if (Time.timeScale == 0f || cameraTransform == null) return;
 
         // 對話開啟期間停用 WASD 與搖桿水平移動（僅維持重力貼地）
-        inputVector = DialogueManager.IsDialogueOpen ? Vector2.zero : ReadMoveInput();
+        inputVector = blocked ? Vector2.zero : ReadMoveInput();
+        bool held = sprintAction != null && sprintAction.IsPressed();
+#if UNITY_EDITOR
+        held |= shift.Read(allowHold: true);
+#endif
+        if (!held) waitForRelease = false;
 
         if (inputVector.sqrMagnitude > 0.01f)
         {
@@ -124,8 +167,11 @@ public class PlayerMovement : MonoBehaviour
             camRight.Normalize();
 
             Vector3 moveDirection = (camForward * inputVector.y + camRight * inputVector.x).normalized;
-            controller.Move(moveDirection * fixedMoveSpeed * Time.deltaTime);
+            bool sprint = sprintAllowed && ((held && !waitForRelease) ||
+                (touchSprint != null && touchSprint.SprintRequested && inputVector.y > 0f));
+            controller.Move(moveDirection * MovementSpeed(sprint) * Time.deltaTime);
         }
+        else sprintBlend = 0f;
 
         if (controller.isGrounded && velocity.y < 0f)
         {

@@ -1,0 +1,102 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 749b31b6d96b4707b344a6993ef5831a, type: 3}
+  m_Name: LostUsbVoices
+  m_EditorClassIdentifier: Assembly-CSharp::StudentNameDatabase
+  dialogues: {fileID: 11400000, guid: 2104fb98838e4617919518803da001bd, type: 2}
+  students:
+  - fullName: "\u4F50\u85E4\u8475"
+    instructionClip: {fileID: 0}
+    nameStartSeconds: 0.45
+    overlapNameClip: {fileID: 0}
+    confirmationClip: {fileID: 0}
+  - fullName: "\u9AD8\u6A4B\u7F8E\u54B2"
+    instructionClip: {fileID: 0}
+    nameStartSeconds: 0.45
+    overlapNameClip: {fileID: 0}
+    confirmationClip: {fileID: 0}
+  - fullName: "\u7530\u4E2D\u967D\u83DC"
+    instructionClip: {fileID: 0}
+    nameStartSeconds: 0.45
+    overlapNameClip: {fileID: 0}
+    confirmationClip: {fileID: 0}
+  - fullName: "\u9234\u6728\u7D50\u8863"
+    instructionClip: {fileID: 0}
+    nameStartSeconds: 0.45
+    overlapNameClip: {fileID: 0}
+    confirmationClip: {fileID: 0}
+  otherStudents:
+  - "\u5C71\u7530\u51DC"
+  - "\u677E\u672C\u6AFB"
+  - "\u6E21\u908A\u512A\u5948"
+  - "\u4E2D\u6751\u7F8E\u6708"
+  - "\u5C0F\u6797\u73B2"
+  - "\u6728\u6751\u7FD4\u592A"
+  - "\u4E95\u4E0A\u5927\u548C"
+  - "\u6797\u60A0\u771F"
+  - "\u4F50\u4F50\u6728\u5343\u590F"
+  - "\u5409\u7530\u674F"
+  - "\u5C71\u53E3\u5149"
+  - "\u7AF9\u5167\u60A0\u6597"
+  - "\u5C0F\u5DDD\u76F4\u6A39"
+  - "\u52A0\u85E4\u767E\u5408"
+  - "\u4F0A\u85E4\u5343\u5C0B"
+  - "\u5409\u5DDD\u771F\u592E"
+  - "\u6E05\u6C34\u4E03\u6D77"
+  - "\u677E\u7530\u660E\u9999"
+  - "\u68EE\u5DDD\u5F8B"
+  - "\u85E4\u539F\u548C\u4E5F"
+  - "\u5C71\u672C\u660E"
+  - "\u77F3\u5DDD\u5948\u5948"
+  - "\u5BAE\u672C\u84EE"
+  - "\u9577\u8C37\u5DDD\u7FFC"
+  - "\u524D\u7530\u5F69\u4E43"
+  - "\u897F\u6751\u62D3\u6D77"
+  - "\u8FD1\u85E4\u512A\u5B50"
+  - "\u5CA1\u7530\u6625\u9999"
+  - "\u6A4B\u672C\u6DBC"
+  - "\u5DDD\u53E3\u82B1"
+  - "\u5C71\u5D0E\u60A0\u4ECB"
+  - "\u77F3\u4E95\u6674\u9999"
+  - "\u9060\u85E4\u660E\u65E5\u9999"
+  - "\u539F\u7530\u660E\u91CC"
+  - "\u963F\u90E8\u4FCA"
+  - "\u6CB3\u91CE\u7F8E\u7DD2"
+  - "\u4F50\u91CE\u60E0"
+  - "\u7F8E\u5DDD\u592A\u4E00"
+  - "\u4E0A\u7530\u5343\u9DB4"
+  - "\u5927\u91CE\u60A0\u91CC"
+  - "\u5742\u672C\u5065\u4E00"
+  - "\u5C0F\u91CE\u771F"
+  - "\u767D\u77F3\u6674"
+  - "\u6E21\u90E8\u5E78\u5B50"
+  - "\u85E4\u4E95\u9059"
+  - "\u9752\u6728\u60A0"
+  - "\u5927\u897F\u548C\u771F"
+  - "\u5C0F\u5CF6\u6CC9"
+  - "\u677E\u4E95\u5343\u8349"
+  - "\u7530\u6751\u76F4\u4EBA"
+  - "\u9ED1\u7530\u771F\u7406"
+  - "\u4E09\u6D66\u5343\u6625"
+  - "\u5317\u6751\u831C"
+  - "\u9577\u91CE\u4F73\u5948"
+  clerkGain: 0.32
+  overlapGain: 0.68
+  greeting: {fileID: 0}
+  exhibition: {fileID: 0}
+  request: {fileID: 0}
+  writeReply: {fileID: 0}
+  thanks: {fileID: 0}
+  drawer: {fileID: 0}
+  paper: {fileID: 0}
+  writing: {fileID: 0}
+  pickup: {fileID: 0}

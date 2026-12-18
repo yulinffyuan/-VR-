@@ -1,0 +1,453 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6742982a63564ac3a779ef67c7cb5abd, type: 3}
+  m_Name: LostUsbDialogueDatabase
+  m_EditorClassIdentifier: Assembly-CSharp::LostUsbDialogueDatabase
+  intro:
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u540C\u5B78\uFF0C\u80FD\u8ACB\u4F60\u5E6B\u500B\u5FD9\u55CE\uFF1F"
+    sound: 1
+    voiceClip: {fileID: 0}
+    clerkAnimation: 2
+    onlyIfVisited: 0
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u7B49\u7B49\u5C55\u89BD\u8981\u7528\u7684\u4F5C\u54C1\u6A94\u6848\uFF0C\u6709\u500B\u540C\u5B78\u5FD8\u8A18\u5E36\u904E\u4F86\u4E86\u3002"
+    sound: 2
+    voiceClip: {fileID: 0}
+    clerkAnimation: 3
+    onlyIfVisited: 0
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u96A8\u8EAB\u789F\u653E\u5728\u6559\u5BA4\u7684\u62BD\u5C5C\u88E1\uFF0C\u80FD\u5E6B\u6211\u62FF\u4F86\u55CE\uFF1F"
+    sound: 3
+    voiceClip: {fileID: 0}
+    clerkAnimation: 1
+    onlyIfVisited: 0
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u5C31\u5728{\u932F\u8AA4\u59D3\u540D}\u7684\u5EA7\u4F4D\u4E0A\uFF0C\u62DC\u8A17\u4F60\u4E86\uFF01"
+    sound: 4
+    voiceClip: {fileID: 0}
+    clerkAnimation: 2
+    onlyIfVisited: 0
+  deskBefore:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5148\u53BB\u6AC3\u6AAF\u554F\u554F\u770B\u5427\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  counterReminder:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5148\u53BB\u6559\u5BA4\u627E\u627E{\u932F\u8AA4\u59D3\u540D}\u7684\u5EA7\u4F4D\u5427\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  earlyOther:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "{\u7576\u524D\u5EA7\u4F4D}\u2026\u2026\u6211\u8981\u627E\u7684\u662F{\u932F\u8AA4\u59D3\u540D}\u7684\u5EA7\u4F4D\u554A\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  wrongSearch:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "{\u7576\u524D\u5EA7\u4F4D}\u2026\u2026\u5C31\u662F\u9019\u88E1\u4E86\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5979\u8AAA\u653E\u5728\u62BD\u5C5C\u88E1\u2026\u2026"
+    sound: 8
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5947\u602A\u2026\u2026\u6C92\u6709\u770B\u5230\u96A8\u8EAB\u789F\u554A\u3002"
+    sound: 9
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u684C\u5B50\u5E95\u4E0B\u597D\u50CF\u4E5F\u6C92\u6709\u2026\u2026"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u6211\u525B\u624D\u807D\u5230\u7684\u61C9\u8A72\u662F{\u932F\u8AA4\u59D3\u540D}\u6C92\u932F\u554A\u2026\u2026"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u7E3D\u89BA\u5F97\u54EA\u88E1\u4E0D\u592A\u5C0D\u52C1\uFF0C\u5148\u56DE\u53BB\u78BA\u8A8D\u4E00\u4E0B\u5427\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  beforeConfirm:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5148\u56DE\u53BB\u8DDF\u6AC3\u6AAF\u7684\u540C\u5B78\u78BA\u8A8D\u4E00\u4E0B\u5427\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  confirm:
+  - speakerName: "\u6211"
+    content: "\u6211\u627E\u904E{\u932F\u8AA4\u59D3\u540D}\u7684\u5EA7\u4F4D\u4E86\uFF0C\u6C92\u6709\u627E\u5230\u3002\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u55CE\uFF1F"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+    replaceWithPhrase: 1
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u662F{\u6B63\u78BA\u59D3\u540D}\u7684\u5EA7\u4F4D\u5594\u3002"
+    sound: 5
+    voiceClip: {fileID: 0}
+    clerkAnimation: 1
+    onlyIfVisited: 0
+  - speakerName: "\u6211"
+    content: "\u53EF\u4EE5\u9EBB\u7169\u4F60\u5E6B\u6211\u5BEB\u4E0B\u4F86\u55CE\uFF1F"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u6C92\u95DC\u4FC2\uFF0C\u6211\u5BEB\u7D66\u4F60\uFF0C\u9019\u6A23\u6BD4\u8F03\u65B9\u4FBF\u78BA\u8A8D\u3002"
+    sound: 6
+    voiceClip: {fileID: 0}
+    clerkAnimation: 2
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5979\u5728\u7D19\u689D\u4E0A\u5BEB\u4E0B\u4E86\u540C\u5B78\u7684\u540D\u5B57\uFF0C\u905E\u7D66\u4E86\u6211\u3002"
+    sound: 10
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u547C\u2026\u2026\u7D42\u65BC\u8AAA\u51FA\u4F86\u4E86\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+    replaceWithPhrase: 0
+  repeatConfirm:
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u662F{\u6B63\u78BA\u59D3\u540D}\u7684\u5EA7\u4F4D\u5594\u3002"
+    sound: 5
+    voiceClip: {fileID: 0}
+    clerkAnimation: 1
+    onlyIfVisited: 0
+  sameDesk:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u5947\u602A\u2026\u2026\u9084\u662F\u6C92\u6709\u3002"
+    sound: 9
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  otherDesk:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "{\u7576\u524D\u5EA7\u4F4D}\u2026\u2026\u9019\u88E1\u4E5F\u6C92\u627E\u5230\u3002"
+    sound: 9
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  noteReminder:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u525B\u624D\u6AC3\u6AAF\u7684\u540C\u5B78\u6709\u5BEB\u7D66\u6211\u4E00\u5F35\u7D19\u689D\u2026\u2026\u518D\u62FF\u51FA\u4F86\u770B\u770B\u597D\u4E86\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  found:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "{\u7576\u524D\u5EA7\u4F4D}\u2026\u2026"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u554A\u2026\u2026\u539F\u4F86\u5C31\u662F\u525B\u624D\u9019\u88E1\u554A\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 1
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u554A\uFF01\u627E\u5230\u4E86\u3002"
+    sound: 8
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u539F\u4F86\u771F\u7684\u5728\u9019\u88E1\u2026\u2026"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  - speakerName: "\u7269\u54C1"
+    content: "\u5DF2\u53D6\u5F97\u96A8\u8EAB\u789F"
+    sound: 11
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  afterPickup:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u96A8\u8EAB\u789F\u5DF2\u7D93\u627E\u5230\u4E86\uFF0C\u62FF\u56DE\u6AC3\u6AAF\u5427\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  handover:
+  - speakerName: "\u6211"
+    content: "\u6211\u627E\u5230\u96A8\u8EAB\u789F\u4E86\uFF0C\u7D66\u4F60\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+    replaceWithPhrase: 1
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u8B1D\u8B1D\u4F60\uFF01\u9019\u6A23\u5C55\u89BD\u5C31\u80FD\u6E96\u6642\u958B\u59CB\u4E86\u3002"
+    sound: 7
+    voiceClip: {fileID: 0}
+    clerkAnimation: 2
+    onlyIfVisited: 0
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "\u525B\u624D\u660E\u660E\u807D\u898B\u4E86\u53E6\u4E00\u500B\u540D\u5B57\u3002\u9084\u597D\u6709\u8ACB\u5979\u5BEB\u4E0B\u4F86\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  debrief: []
+  completedCounter:
+  - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+    content: "\u8B1D\u8B1D\u4F60\uFF01\u9019\u6A23\u5C55\u89BD\u5C31\u80FD\u6E96\u6642\u958B\u59CB\u4E86\u3002"
+    sound: 7
+    voiceClip: {fileID: 0}
+    clerkAnimation: 2
+    onlyIfVisited: 0
+  completedDesk:
+  - speakerName: "\u5167\u5FC3\u7368\u767D"
+    content: "{\u7576\u524D\u5EA7\u4F4D}\u7684\u5EA7\u4F4D\u3002"
+    sound: 0
+    voiceClip: {fileID: 0}
+    clerkAnimation: 0
+    onlyIfVisited: 0
+  acceptPuzzle:
+    enabled: 1
+    before:
+    - speakerName: "\u6211"
+      content: "\u597D\uFF0C\u6211\u73FE\u5728\u5C31\u53BB\u2026\u2026\u73FE\u5728\uFF0C\u5C55\u89BD\u662F\u73FE\u5728\u958B\u59CB\u55CE\uFF1F"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    - speakerName: "\u5167\u5FC3\u7368\u767D"
+      content: "\u7B49\u7B49\uFF0C\u6211\u662F\u60F3\u8DDF\u5979\u8AAA\uFF0C\u6211\u6703\u53BB\u5E6B\u5FD9\u3002"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    main:
+      intent: "\u6211\u60F3\u7B54\u61C9\u5979\uFF0C<color=#116D62>\u73FE\u5728\u5C31\u53BB\u627E</color>\u3002"
+      fragments:
+      - text: "\u5C31\u53BB\u627E\u3002"
+        order: 3
+      - text: "\u5C55\u89BD"
+        order: 0
+      - text: "\u597D\uFF0C"
+        order: 1
+      - text: "\u6211\u73FE\u5728"
+        order: 2
+      - text: "\u958B\u59CB\u4E86\u55CE\uFF1F"
+        order: 0
+      alternatives:
+      - "\u6211\u73FE\u5728\u5C31\u53BB\u627E\u3002"
+      - "\u597D\u3002"
+    help:
+    - question:
+        speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+        content: "\u4F60\u9858\u610F\u5E6B\u6211\u53BB\u6559\u5BA4\u627E\u627E\u770B\u55CE\uFF1F"
+        sound: 0
+        voiceClip: {fileID: 0}
+        clerkAnimation: 1
+        onlyIfVisited: 0
+        replaceWithPhrase: 0
+      reply:
+        intent: "\u544A\u8A34\u5979\uFF0C\u6211\u9858\u610F\u5E6B\u5FD9\u3002"
+        fragments:
+        - text: "\u6211\u53BB\u627E\u3002"
+          order: 2
+        - text: "\u597D\uFF0C"
+          order: 1
+        alternatives:
+        - "\u597D\u3002"
+        - "\u6211\u53BB\u627E\u3002"
+      alreadySaid: ""
+  confirmPuzzle:
+    enabled: 1
+    before:
+    - speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+      content: "\u600E\u9EBC\u4E86\uFF1F\u6C92\u6709\u627E\u5230\u55CE\uFF1F"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 3
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    - speakerName: "\u6211"
+      content: "\u6211\u525B\u624D\u53BB\u6559\u5BA4\uFF0C\u62BD\u5C5C\u88E1\u7684\u7D19\u2026\u2026\u4E0A\u9762\u5BEB\u8457\u540D\u5B57\u3002\u5C55\u89BD\u7684\u4F5C\u54C1\u4E5F\u8981\u5BEB\u540D\u5B57\uFF0C\u540D\u5B57\u2026\u2026"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    - speakerName: "\u6211"
+      content: "\u7B49\u7B49\uFF0C\u6211\u525B\u624D\u60F3\u8AAA\u4EC0\u9EBC\u2026\u2026"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    - speakerName: "\u5167\u5FC3\u7368\u767D"
+      content: "\u6211\u77E5\u9053\u81EA\u5DF1\u60F3\u554F\u4EC0\u9EBC\uFF0C\u600E\u9EBC\u4E00\u958B\u53E3\uFF0C\u5C31\u7E5E\u5230\u5225\u7684\u5730\u65B9\u53BB\u4E86\u2026\u2026"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    main:
+      intent: "\u6211<color=#116D62>\u6C92\u627E\u5230\u96A8\u8EAB\u789F</color>\uFF0C\u60F3\u518D<color=#116D62>\u78BA\u8A8D\u540C\u5B78\u7684\u540D\u5B57</color>\u2026\u2026"
+      fragments:
+      - text: "\u62BD\u5C5C\u88E1\u7684\u7D19"
+        order: 0
+      - text: "\u6C92\u627E\u5230"
+        order: 3
+      - text: "\u6211\u525B\u624D"
+        order: 1
+      - text: "\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21"
+        order: 5
+      - text: "\u5C55\u89BD\u7684\u4F5C\u54C1"
+        order: 0
+      - text: "\u96A8\u8EAB\u789F\u3002"
+        order: 4
+      - text: "\u53BB\u6559\u5BA4\u627E\u4E86\uFF0C"
+        order: 2
+      - text: "\u4E0A\u9762\u5BEB\u8457"
+        order: 0
+      - text: "\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+        order: 6
+      alternatives:
+      - "\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+      - "\u6C92\u627E\u5230\u96A8\u8EAB\u789F\u3002\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+      - "\u6211\u525B\u624D\u6C92\u627E\u5230\u96A8\u8EAB\u789F\u3002\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+      - "\u53BB\u6559\u5BA4\u627E\u4E86\uFF0C\u6C92\u627E\u5230\u96A8\u8EAB\u789F\u3002\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+      - "\u6211\u525B\u624D\u53BB\u6559\u5BA4\u627E\u4E86\uFF0C\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+    help:
+    - question:
+        speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+        content: "\u6C92\u95DC\u4FC2\uFF0C\u6211\u5011\u6162\u6162\u4F86\u3002\u4F60\u525B\u624D\u53BB\u6559\u5BA4\uFF0C\u6709\u627E\u5230\u96A8\u8EAB\u789F\u55CE\uFF1F"
+        sound: 0
+        voiceClip: {fileID: 0}
+        clerkAnimation: 1
+        onlyIfVisited: 0
+        replaceWithPhrase: 0
+      reply:
+        intent: "\u5148\u544A\u8A34\u5979\uFF0C\u6211<color=#116D62>\u6C92\u627E\u5230\u96A8\u8EAB\u789F</color>\u3002"
+        fragments:
+        - text: "\u6211\u6C92\u627E\u5230\u96A8\u8EAB\u789F\u3002"
+          order: 2
+        - text: "\u6C92\u6709\uFF0C"
+          order: 1
+        alternatives:
+        - "\u6C92\u6709\u3002"
+        - "\u6211\u6C92\u627E\u5230\u96A8\u8EAB\u789F\u3002"
+      alreadySaid: "\u6C92\u627E\u5230\u96A8\u8EAB\u789F"
+    - question:
+        speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+        content: "\u4F60\u60F3\u518D\u78BA\u8A8D\u4E00\u6B21\u5EA7\u4F4D\u4E0A\u7684\u540D\u5B57\uFF0C\u5C0D\u55CE\uFF1F"
+        sound: 0
+        voiceClip: {fileID: 0}
+        clerkAnimation: 2
+        onlyIfVisited: 0
+        replaceWithPhrase: 0
+      reply:
+        intent: "\u6211\u60F3\u518D\u554F\u4E00\u6B21\uFF0C<color=#116D62>\u662F\u8AB0\u7684\u5EA7\u4F4D</color>\uFF1F"
+        fragments:
+        - text: "\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+          order: 3
+        - text: "\u5C0D\uFF0C"
+          order: 1
+        - text: "\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21"
+          order: 2
+        alternatives:
+        - "\u5C0D\u3002"
+        - "\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
+        - "\u53EF\u4EE5\u518D\u8AAA\u4E00\u6B21\uFF1F"
+      alreadySaid: ""
+  returnPuzzle:
+    enabled: 1
+    before:
+    - speakerName: "\u6211"
+      content: "\u627E\u5230\u4E86\uFF0C\u5C55\u89BD\u7684\u4F5C\u54C1\u5728\u88E1\u9762\u2026\u2026\u88E1\u9762\u662F\u6A94\u6848\uFF0C\u6A94\u6848\u7684\u540D\u5B57\u2026\u2026"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    - speakerName: "\u5167\u5FC3\u7368\u767D"
+      content: "\u6211\u60F3\u628A\u627E\u5230\u7684\u6771\u897F\u4EA4\u7D66\u5979\uFF0C\u5148\u8AAA\u9019\u4EF6\u4E8B\u5C31\u597D\u3002"
+      sound: 0
+      voiceClip: {fileID: 0}
+      clerkAnimation: 0
+      onlyIfVisited: 0
+      replaceWithPhrase: 0
+    main:
+      intent: "\u6211\u60F3\u628A<color=#116D62>\u627E\u5230\u7684\u96A8\u8EAB\u789F</color>\u4EA4\u7D66\u5979\u3002"
+      fragments:
+      - text: "\u5C55\u89BD\u7684\u4F5C\u54C1"
+        order: 0
+      - text: "\u96A8\u8EAB\u789F\u4E86\uFF0C"
+        order: 3
+      - text: "\u6211"
+        order: 1
+      - text: "\u7D66\u4F60\u3002"
+        order: 4
+      - text: "\u6A94\u6848\u7684\u540D\u5B57"
+        order: 0
+      - text: "\u627E\u5230"
+        order: 2
+      alternatives:
+      - "\u627E\u5230\u96A8\u8EAB\u789F\u4E86\uFF0C\u7D66\u4F60\u3002"
+      - "\u6211\u627E\u5230\u96A8\u8EAB\u789F\u4E86\u3002"
+      - "\u627E\u5230\u96A8\u8EAB\u789F\u4E86\u3002"
+    help:
+    - question:
+        speakerName: "\u6AC3\u6AAF\u5973\u5B69"
+        content: "\u4F60\u627E\u5230\u96A8\u8EAB\u789F\u4E86\uFF0C\u60F3\u62FF\u7D66\u6211\uFF0C\u5C0D\u55CE\uFF1F"
+        sound: 0
+        voiceClip: {fileID: 0}
+        clerkAnimation: 1
+        onlyIfVisited: 0
+        replaceWithPhrase: 0
+      reply:
+        intent: "\u544A\u8A34\u5979\uFF0C\u6211\u627E\u5230\u4E86\u3002"
+        fragments:
+        - text: "\u6211\u627E\u5230\u4E86\u3002"
+          order: 2
+        - text: "\u5C0D\uFF0C"
+          order: 1
+        alternatives:
+        - "\u5C0D\u3002"
+        - "\u6211\u627E\u5230\u4E86\u3002"
+      alreadySaid: ""

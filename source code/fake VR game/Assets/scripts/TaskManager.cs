@@ -30,7 +30,7 @@ public class TaskStepData
 [System.Serializable]
 public class DefectTaskProfile
 {
-    [Tooltip("對應 SelectedDefect 編號 (0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:K他命, 5:遠視, 6:蘑菇, 7:ReversePhi, 8:黃斑部)")]
+    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 K他命、5 遠視、6 蘑菇、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症）")]
     public int defectId;
     public string modeDisplayName;
     public string taskTitle;
@@ -154,6 +154,19 @@ public class TaskManager : MonoBehaviour
     /// </summary>
     public void CompleteCurrentStep()
     {
+        // 此情境只能由指定的對話與座位互動推進，避免其他展品的通用事件跳過確認。
+        if (activeProfile?.defectId == VisualEffectManager.PsychosisDefectId) return;
+        AdvanceStep();
+    }
+
+    internal void CompleteUsbStep(int expectedStep)
+    {
+        if (activeProfile?.defectId == VisualEffectManager.PsychosisDefectId && CurrentStepIndex == expectedStep)
+            AdvanceStep();
+    }
+
+    private void AdvanceStep()
+    {
         if (activeProfile == null || isTaskCompleted) return;
 
         if (currentStepIndex >= 0 && currentStepIndex < activeProfile.steps.Count)
@@ -230,24 +243,20 @@ public class TaskManager : MonoBehaviour
         if (taskStepsText != null)
         {
             string activeHex = ColorUtility.ToHtmlStringRGB(activeStepColor);
-            string pendingHex = ColorUtility.ToHtmlStringRGB(pendingStepColor);
             string doneHex = ColorUtility.ToHtmlStringRGB(completedStepColor);
 
             StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < activeProfile.steps.Count; i++)
+            int visible = isTaskCompleted ? activeProfile.steps.Count : Mathf.Min(currentStepIndex + 1, activeProfile.steps.Count);
+            for (int i = 0; i < visible; i++)
             {
                 string desc = activeProfile.steps[i].stepDescription;
                 if (i < currentStepIndex)
                 {
                     sb.AppendLine($"<color=#{doneHex}>☑ <s>{desc}</s></color>");
                 }
-                else if (i == currentStepIndex && !isTaskCompleted)
-                {
-                    sb.AppendLine($"<color=#{activeHex}>▶ <b>{desc}</b></color>");
-                }
                 else
                 {
-                    sb.AppendLine($"<color=#{pendingHex}>☐ {desc}</color>");
+                    sb.AppendLine($"<color=#{activeHex}>▶ <b>{desc}</b></color>");
                 }
             }
             taskStepsText.text = sb.ToString().TrimEnd();

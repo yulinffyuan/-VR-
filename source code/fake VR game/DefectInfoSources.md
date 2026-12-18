@@ -68,4 +68,8 @@
 
 [世界衛生組織（WHO）的思覺失調症資料](https://www.who.int/news-room/fact-sheets/detail/schizophrenia) 在「Symptoms」段落說明幻聽、幻視等可能經驗。每個人的症狀和生活經驗都有差異。
 
-**展間觀察**　玩家利用聲音方向與可見人物判斷聲音的來源。影像出現的方式、突發事件規則和失敗條件屬於遊戲設計，不代表每位當事人的生活情況。
+[美國國家心理衛生研究院（NIMH）](https://www.nimh.nih.gov/health/publications/schizophrenia) 說明幻聽及組織思緒、連貫表達時可能遇到的困難。依[美國 SAMHSA 的 DSM-5 準則對照表 3.22](https://www.ncbi.nlm.nih.gov/books/NBK519704/table/ch3.t22/)，幻聽屬於 A2「幻覺」。展演中「言行混亂」聚焦於 A3「語言混亂」。A4 所列的明顯混亂行為或僵直行為未在本次展演中模擬。
+
+**展間觀察**　櫃檯女孩說出姓名時，主角同時聽見另一個聲音。玩家可請她寫下名字，再以紙條核對。主角表達時話題跳躍，玩家可以協助整理語句，或請對方分段提問。拼句是協助理解的互動設計，不能用於診斷。
+
+**編碼說明**　DSM-5 所列思覺失調症診斷碼為 295.90（ICD-9-CM）及 F20.9（ICD-10-CM）。A2、A3 是診斷準則 A 的項次。參見[德州大學奧斯汀分校的 DSM-5 編碼說明，第 3 點](https://sites.utexas.edu/theutopian/beth-pomeroy-on-the-dsm-5/)。本節於 2026 年 12 月 18 日更新。
