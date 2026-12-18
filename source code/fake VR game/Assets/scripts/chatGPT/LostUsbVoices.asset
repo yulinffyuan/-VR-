@@ -15,25 +15,25 @@ MonoBehaviour:
   dialogues: {fileID: 11400000, guid: 2104fb98838e4617919518803da001bd, type: 2}
   students:
   - fullName: "\u4F50\u85E4\u8475"
-    instructionClip: {fileID: 0}
+    instructionClip: {fileID: 8300000, guid: f265f5408c0d5614da8c04a18f9a8ccb, type: 3}
     nameStartSeconds: 0.45
-    overlapNameClip: {fileID: 0}
-    confirmationClip: {fileID: 0}
+    overlapNameClip: {fileID: 8300000, guid: 8aedcb1c494bab94fb7b03b51e2a52dd, type: 3}
+    confirmationClip: {fileID: 8300000, guid: 56edcb00b6ebed745a755f0a7c5a5eef, type: 3}
   - fullName: "\u9AD8\u6A4B\u7F8E\u54B2"
-    instructionClip: {fileID: 0}
+    instructionClip: {fileID: 8300000, guid: f265f5408c0d5614da8c04a18f9a8ccb, type: 3}
     nameStartSeconds: 0.45
-    overlapNameClip: {fileID: 0}
-    confirmationClip: {fileID: 0}
+    overlapNameClip: {fileID: 8300000, guid: 33342c4bf64ee084ca9a5fde1b3f9e58, type: 3}
+    confirmationClip: {fileID: 8300000, guid: 56edcb00b6ebed745a755f0a7c5a5eef, type: 3}
   - fullName: "\u7530\u4E2D\u967D\u83DC"
-    instructionClip: {fileID: 0}
+    instructionClip: {fileID: 8300000, guid: f265f5408c0d5614da8c04a18f9a8ccb, type: 3}
     nameStartSeconds: 0.45
-    overlapNameClip: {fileID: 0}
-    confirmationClip: {fileID: 0}
+    overlapNameClip: {fileID: 8300000, guid: 17fce29402ea6194c98a59138f24dd36, type: 3}
+    confirmationClip: {fileID: 8300000, guid: 56edcb00b6ebed745a755f0a7c5a5eef, type: 3}
   - fullName: "\u9234\u6728\u7D50\u8863"
-    instructionClip: {fileID: 0}
+    instructionClip: {fileID: 8300000, guid: f265f5408c0d5614da8c04a18f9a8ccb, type: 3}
     nameStartSeconds: 0.45
-    overlapNameClip: {fileID: 0}
-    confirmationClip: {fileID: 0}
+    overlapNameClip: {fileID: 8300000, guid: c69f5b51987f3e845bc448bed1f4f839, type: 3}
+    confirmationClip: {fileID: 8300000, guid: 56edcb00b6ebed745a755f0a7c5a5eef, type: 3}
   otherStudents:
   - "\u5C71\u7530\u51DC"
   - "\u677E\u672C\u6AFB"
@@ -89,14 +89,16 @@ MonoBehaviour:
   - "\u4E09\u6D66\u5343\u6625"
   - "\u5317\u6751\u831C"
   - "\u9577\u91CE\u4F73\u5948"
-  clerkGain: 0.32
+  clerkGain: 0.529
   overlapGain: 0.68
+  nameOverlayOpacity: 0.658
+  silentOverlapSeconds: 1.15
   greeting: {fileID: 0}
   exhibition: {fileID: 0}
   request: {fileID: 0}
   writeReply: {fileID: 0}
   thanks: {fileID: 0}
-  drawer: {fileID: 0}
-  paper: {fileID: 0}
-  writing: {fileID: 0}
+  drawer: {fileID: 8300000, guid: cc0f0b84e3f45b64888e09cdd7cb25c7, type: 3}
+  paper: {fileID: 8300000, guid: 1a7a0b2f6277eae4281140ba57fe86a0, type: 3}
+  writing: {fileID: 8300000, guid: 1d389347f6763b54c9eb09d16fd0f01d, type: 3}
   pickup: {fileID: 0}
