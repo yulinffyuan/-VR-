@@ -52,6 +52,14 @@ public sealed class LostUsbDialogueDatabase : ScriptableObject
 
         internal AudioClip ResolveClip(StudentNameDatabase voices, StudentNameDatabase.Student actual)
         {
+            // 兩次確認都依本局的正確同學取音。共用句本身沒有姓名，不能當成完整配音。
+            if (sound == Sound.Confirmation)
+            {
+                if (voiceClip && voiceClip != voices.confirmationTemplate) return voiceClip;
+                if (actual.confirmationClip && actual.confirmationClip != voices.confirmationTemplate)
+                    return actual.confirmationClip;
+                return actual.overlapNameClip;
+            }
             if (voiceClip) return voiceClip;
             return sound switch
             {
@@ -59,7 +67,6 @@ public sealed class LostUsbDialogueDatabase : ScriptableObject
                 Sound.Exhibition => voices.exhibition,
                 Sound.Request => voices.request,
                 Sound.Instruction => actual.instructionClip,
-                Sound.Confirmation => actual.confirmationClip,
                 Sound.WriteReply => voices.writeReply,
                 Sound.Thanks => voices.thanks,
                 Sound.Drawer => voices.drawer,
@@ -79,8 +86,24 @@ public sealed class LostUsbDialogueDatabase : ScriptableObject
     }
 
     [Serializable]
+    public sealed class Drift
+    {
+        public bool enabled = true;
+        [Range(0, 120)] public float minSpeed = 14;
+        [Range(0, 120)] public float maxSpeed = 26;
+        [Range(0, 12)] public float maxTilt = 3;
+        [Range(6, 50)] public float gap = 16;
+        [Range(50, 100)] public float widthPercent = 100;
+        [Range(50, 100)] public float heightPercent = 100;
+        public bool freezeOnFocus = true;
+        public bool slowDown = true;
+        [Range(0, 100)] public float finalSpeedPercent = 36;
+    }
+
+    [Serializable]
     public sealed class Round
     {
+        public Drift drift = new();
         [TextArea(1, 3)] public string intent;
         public List<Fragment> fragments = new();
         public List<string> alternatives = new();
@@ -90,7 +113,7 @@ public sealed class LostUsbDialogueDatabase : ScriptableObject
     public sealed class Guidance
     {
         public Entry question = new() { speakerName = "櫃檯女孩" };
-        public Round reply = new();
+        public Round reply = new() { drift = new Drift { minSpeed = 3, maxSpeed = 7, maxTilt = 1 } };
         public string alreadySaid;
     }
 

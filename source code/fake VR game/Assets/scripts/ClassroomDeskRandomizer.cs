@@ -210,6 +210,15 @@ public class ClassroomDeskRandomizer : MonoBehaviour
         }
     }
 
+    void Start()
+    {
+        if (PlayerPrefs.GetInt("SelectedDefect", 0) != VisualEffectManager.GroupDefectId) return;
+        // 教室仍保留原本的佈置，避免翻桌與彩蛋台詞進入這次的小組情境。
+        foreach (var desk in spawnedDesks)
+            if (desk && desk.TryGetComponent(out InteractableObject target)) target.SetInteractable(false);
+        enabled = false;
+    }
+
     void Update()
     {
         if (!Application.isPlaying) return;

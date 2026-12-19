@@ -126,7 +126,9 @@ public class DialogueTrigger : MonoBehaviour
         if (DialogueManager.IsDialogueOpen) return;
 
         int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
-        DefectDialogueOverride matchedOverride = FindOverrideForDefect(currentDefect);
+        // 舊任務的專屬台詞與 UnityEvent 仍留在場景中，模式 9 只提供一般互動。
+        bool groupMode = currentDefect == VisualEffectManager.GroupDefectId;
+        DefectDialogueOverride matchedOverride = groupMode ? null : FindOverrideForDefect(currentDefect);
 
         // 1. 判定目前玩家相對於此對話的任務步驟狀態
         StepGateStatus gateStatus = EvaluateStepGateStatus(matchedOverride);
@@ -146,6 +148,7 @@ public class DialogueTrigger : MonoBehaviour
             linesToPlay,
             onComplete: () =>
             {
+                if (groupMode) return;
                 // 只有在「已達指定步驟」時，才推進階段、結算任務與觸發正式事件
                 if (gateStatus == StepGateStatus.ReadyAtTarget)
                 {

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.Video;
 using UnityEngine.InputSystem;
@@ -57,8 +58,30 @@ public class DefectInfoPanel : MonoBehaviour
         public RawImage videoView;
         public AspectRatioFitter videoFitter;
         public VideoPlayer videoPlayer;
+        public AudioSource audioSource;
         public RenderTexture renderTexture;
         public TextMeshProUGUI captionText;
+        public TextMeshProUGUI zoomBadgeText;
+        public MediaSlotClickHandler clickHandler;
+    }
+
+    private sealed class MediaSlotClickHandler : MonoBehaviour, IPointerClickHandler
+    {
+        private System.Action<int> onClicked;
+        private int mediaIndex;
+
+        public void Bind(int index, System.Action<int> callback)
+        {
+            mediaIndex = index;
+            onClicked = callback;
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (eventData.dragging) return;
+            if (Vector2.Distance(eventData.pressPosition, eventData.position) > 18f) return;
+            onClicked?.Invoke(mediaIndex);
+        }
     }
 
     [Header("UI 文字參考")]
@@ -87,6 +110,9 @@ public class DefectInfoPanel : MonoBehaviour
     public float maxMediaHeight = 360f;
     [Tooltip("左右內距總和 (例如 Left 20 + Right 20 = 40)，用於計算精準長寬比")]
     public float horizontalPadding = 40f;
+    [Tooltip("浮動視窗影片播放音量（0 = 靜音，1 = 原音量）")]
+    [Range(0f, 1f)]
+    public float videoVolume = 1f;
     public float captionFontSize = 22f;
     public Color captionColor = new Color(0.82f, 0.85f, 0.9f, 1f);
 
@@ -120,6 +146,8 @@ public class DefectInfoPanel : MonoBehaviour
     private Coroutine animCoroutine;
     private readonly Vector3[] btnWorldCorners = new Vector3[4];
     private readonly List<MediaSlotInstance> mediaPool = new List<MediaSlotInstance>();
+    private readonly List<DefectMediaLightbox.MediaEntry> activeMediaEntries = new List<DefectMediaLightbox.MediaEntry>();
+    private DefectMediaLightbox mediaLightbox;
 
     // 直接以局部像素控制捲動位置（0 = 最頂端，maxScrollY = 最底端），徹底避開 WorldSpace 畫布下 ScrollRect 的浮點數回彈問題
     private float targetScrollY = 0f;
@@ -164,6 +192,11 @@ public class DefectInfoPanel : MonoBehaviour
         canvasGroup.interactable = false;
     }
 
+    void OnDisable()
+    {
+        StopAllMediaVideos();
+    }
+
     void OnDestroy()
     {
         if (closeButton != null) closeButton.onClick.RemoveListener(HideInfo);
@@ -180,9 +213,24 @@ public class DefectInfoPanel : MonoBehaviour
 
     void Update()
     {
+        // 放大檢視燈箱開啟中（或本幀剛關閉）時，暫停底層浮窗的 Esc 關閉與捲動操作
+        if (mediaLightbox != null && (mediaLightbox.IsOpen || mediaLightbox.LastClosedFrame == Time.frameCount))
+            return;
+
         if (closeButton != null && canvasGroup.alpha > 0f && Keyboard.current != null &&
             Keyboard.current.escapeKey.wasPressedThisFrame)
             HideInfo();
+
+        if (canvasGroup.alpha >= 0.1f && activeMediaEntries.Count > 0)
+        {
+            bool openWithGamepad = Gamepad.current != null && Gamepad.current.buttonNorth.wasPressedThisFrame;
+            bool openWithKey = Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame;
+            if (openWithGamepad || openWithKey)
+            {
+                OpenMediaLightbox(0);
+                return;
+            }
+        }
 
         if (canvasGroup.alpha < 0.1f || textScrollRect == null) return;
 
@@ -327,15 +375,92 @@ public class DefectInfoPanel : MonoBehaviour
 
     private void HideInfo()
     {
+        if (mediaLightbox != null && mediaLightbox.IsOpen)
+            mediaLightbox.Close();
+        StopAllMediaVideos();
         if (animCoroutine != null) StopCoroutine(animCoroutine);
         canvasGroup.alpha = 0f;
         canvasGroup.blocksRaycasts = false;
         canvasGroup.interactable = false;
     }
 
+    private void StopAllMediaVideos()
+    {
+        for (int i = 0; i < mediaPool.Count; i++)
+        {
+            if (mediaPool[i].videoPlayer != null && mediaPool[i].videoPlayer.isPlaying)
+                mediaPool[i].videoPlayer.Stop();
+            if (mediaPool[i].audioSource != null && mediaPool[i].audioSource.isPlaying)
+                mediaPool[i].audioSource.Stop();
+        }
+    }
+
+    private void ConfigureAndPlayVideo(MediaSlotInstance slot, VideoClip clip)
+    {
+        VideoPlayer vp = slot.videoPlayer;
+        vp.Stop();
+        if (slot.audioSource != null)
+            slot.audioSource.Stop();
+
+        vp.source = VideoSource.VideoClip;
+        vp.targetTexture = slot.renderTexture;
+        slot.videoView.texture = slot.renderTexture;
+        vp.clip = clip;
+
+        float vol = Mathf.Clamp01(videoVolume);
+        bool hasAudio = clip != null && clip.audioTrackCount > 0;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        vp.audioOutputMode = hasAudio ? VideoAudioOutputMode.Direct : VideoAudioOutputMode.None;
+        if (hasAudio)
+        {
+            vp.EnableAudioTrack(0, true);
+            vp.SetDirectAudioMute(0, false);
+            vp.SetDirectAudioVolume(0, vol);
+        }
+#else
+        if (hasAudio && slot.audioSource != null)
+        {
+            vp.audioOutputMode = VideoAudioOutputMode.AudioSource;
+            vp.EnableAudioTrack(0, true);
+            vp.SetTargetAudioSource(0, slot.audioSource);
+            slot.audioSource.mute = false;
+            slot.audioSource.volume = vol;
+        }
+        else
+        {
+            vp.audioOutputMode = VideoAudioOutputMode.None;
+        }
+#endif
+
+        vp.Play();
+    }
+
+    private void OpenMediaLightbox(int mediaIndex)
+    {
+        if (activeMediaEntries.Count == 0 || canvasGroup.alpha < 0.1f) return;
+        if (parentRect == null) parentRect = rectTransform.parent as RectTransform;
+        if (parentRect == null) return;
+
+        if (mediaLightbox == null)
+        {
+            mediaLightbox = GetComponent<DefectMediaLightbox>();
+            if (mediaLightbox == null)
+                mediaLightbox = gameObject.AddComponent<DefectMediaLightbox>();
+
+            TMP_FontAsset font = descriptionText != null ? descriptionText.font : (titleText != null ? titleText.font : null);
+            Material fontMat = descriptionText != null ? descriptionText.fontSharedMaterial : (titleText != null ? titleText.fontSharedMaterial : null);
+            mediaLightbox.Initialize(parentRect, font, fontMat);
+        }
+
+        mediaLightbox.Open(activeMediaEntries, mediaIndex);
+    }
+
     public void ShowInfo(DefectInfoData data, RectTransform targetButton)
     {
         if (data == null || targetButton == null) return;
+        if (mediaLightbox != null && mediaLightbox.IsOpen)
+            mediaLightbox.Close();
         if (parentRect == null) parentRect = rectTransform.parent as RectTransform;
         if (parentRect == null) return;
 
@@ -410,9 +535,10 @@ public class DefectInfoPanel : MonoBehaviour
             textScrollRect.verticalNormalizedPosition = 1f;
         }
 
-        // 選單中只有關閉按鈕接收點擊，避免文字與裝飾擋住原本的選項。
-        canvasGroup.blocksRaycasts = closeButton != null;
-        canvasGroup.interactable = closeButton != null;
+        // 選單中僅關閉按鈕與可點擊媒體接收點擊，避免文字與裝飾擋住原本的選項。
+        bool allowPanelInteraction = closeButton != null || activeMediaEntries.Count > 0;
+        canvasGroup.blocksRaycasts = allowPanelInteraction;
+        canvasGroup.interactable = allowPanelInteraction;
         if (animCoroutine != null) StopCoroutine(animCoroutine);
         animCoroutine = StartCoroutine(FadeIn());
         StartCoroutine(ResetScrollTopNextFrame());
@@ -420,10 +546,11 @@ public class DefectInfoPanel : MonoBehaviour
 
     private void UpdateMultipleMediaDisplays(DefectInfoData data, float contentWidth)
     {
+        activeMediaEntries.Clear();
+        StopAllMediaVideos();
+
         for (int i = 0; i < mediaPool.Count; i++)
         {
-            if (mediaPool[i].videoPlayer != null && mediaPool[i].videoPlayer.isPlaying)
-                mediaPool[i].videoPlayer.Stop();
             mediaPool[i].rootObj.SetActive(false);
         }
 
@@ -487,10 +614,7 @@ public class DefectInfoPanel : MonoBehaviour
                 }
 
                 slot.videoFitter.aspectRatio = aspect;
-                slot.videoPlayer.targetTexture = slot.renderTexture;
-                slot.videoView.texture = slot.renderTexture;
-                slot.videoPlayer.clip = item.video;
-                slot.videoPlayer.Play();
+                ConfigureAndPlayVideo(slot, item.video);
             }
             else
             {
@@ -530,6 +654,24 @@ public class DefectInfoPanel : MonoBehaviour
             }
 
             slot.layoutElement.preferredHeight = finalMediaHeight + captionHeight;
+
+            if (slot.zoomBadgeText != null)
+            {
+                bool useGamepadHint = Gamepad.current != null && PlayerPrefs.GetInt("TouchEnabled", 0) == 0 && !Application.isMobilePlatform;
+                slot.zoomBadgeText.text = useGamepadHint ? "點擊 / Y 放大" : "點擊放大";
+            }
+
+            if (slot.clickHandler != null)
+                slot.clickHandler.Bind(i, OpenMediaLightbox);
+
+            activeMediaEntries.Add(new DefectMediaLightbox.MediaEntry
+            {
+                isVideo = useVideo,
+                sprite = useVideo ? null : item.image,
+                videoTexture = useVideo ? slot.renderTexture : null,
+                aspectRatio = aspect,
+                caption = item.caption
+            });
         }
     }
 
@@ -542,13 +684,19 @@ public class DefectInfoPanel : MonoBehaviour
         slotObj.transform.SetParent(parentContent, false);
         LayoutElement le = slotObj.GetComponent<LayoutElement>();
 
-        GameObject frameObj = new GameObject("MediaFrame", typeof(RectTransform));
+        GameObject frameObj = new GameObject("MediaFrame", typeof(RectTransform), typeof(Image));
         frameObj.transform.SetParent(slotObj.transform, false);
         RectTransform frameRect = frameObj.GetComponent<RectTransform>();
         frameRect.anchorMin = Vector2.zero;
         frameRect.anchorMax = Vector2.one;
         frameRect.offsetMin = Vector2.zero;
         frameRect.offsetMax = Vector2.zero;
+
+        Image frameHit = frameObj.GetComponent<Image>();
+        frameHit.color = Color.clear;
+        frameHit.maskable = true;
+        frameHit.raycastTarget = true;
+        MediaSlotClickHandler frameClick = frameObj.AddComponent<MediaSlotClickHandler>();
 
         GameObject imgObj = new GameObject("ImageView", typeof(RectTransform), typeof(Image), typeof(AspectRatioFitter));
         imgObj.transform.SetParent(frameRect, false);
@@ -566,7 +714,7 @@ public class DefectInfoPanel : MonoBehaviour
         AspectRatioFitter imgFitter = imgObj.GetComponent<AspectRatioFitter>();
         imgFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
 
-        GameObject vidObj = new GameObject("VideoView", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter), typeof(VideoPlayer));
+        GameObject vidObj = new GameObject("VideoView", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter), typeof(VideoPlayer), typeof(AudioSource));
         vidObj.transform.SetParent(frameRect, false);
         RectTransform vidRect = vidObj.GetComponent<RectTransform>();
         vidRect.anchorMin = Vector2.zero;
@@ -578,14 +726,61 @@ public class DefectInfoPanel : MonoBehaviour
         rawImg.maskable = true;
         rawImg.raycastTarget = false;
 
+        GameObject badgeObj = new GameObject("ZoomBadge", typeof(RectTransform), typeof(Image));
+        badgeObj.transform.SetParent(frameRect, false);
+        RectTransform badgeRect = badgeObj.GetComponent<RectTransform>();
+        badgeRect.anchorMin = new Vector2(1f, 0f);
+        badgeRect.anchorMax = new Vector2(1f, 0f);
+        badgeRect.pivot = new Vector2(1f, 0f);
+        badgeRect.anchoredPosition = new Vector2(-10f, 10f);
+        badgeRect.sizeDelta = new Vector2(138f, 34f);
+
+        Image badgeBg = badgeObj.GetComponent<Image>();
+        badgeBg.color = new Color32(14, 28, 42, 188);
+        badgeBg.maskable = true;
+        badgeBg.raycastTarget = false;
+
+        GameObject badgeTextObj = new GameObject("BadgeLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+        badgeTextObj.transform.SetParent(badgeRect, false);
+        RectTransform badgeTextRect = badgeTextObj.GetComponent<RectTransform>();
+        badgeTextRect.anchorMin = Vector2.zero;
+        badgeTextRect.anchorMax = Vector2.one;
+        badgeTextRect.offsetMin = Vector2.zero;
+        badgeTextRect.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI badgeTmp = badgeTextObj.GetComponent<TextMeshProUGUI>();
+        if (descriptionText != null && descriptionText.font != null)
+        {
+            badgeTmp.font = descriptionText.font;
+            badgeTmp.fontSharedMaterial = descriptionText.fontSharedMaterial;
+        }
+        badgeTmp.text = "點擊放大";
+        badgeTmp.fontSize = 18f;
+        badgeTmp.color = new Color32(246, 244, 238, 255);
+        badgeTmp.alignment = TextAlignmentOptions.Center;
+        badgeTmp.textWrappingMode = TextWrappingModes.NoWrap;
+        badgeTmp.maskable = true;
+        badgeTmp.raycastTarget = false;
+
         AspectRatioFitter vidFitter = vidObj.GetComponent<AspectRatioFitter>();
         vidFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+
+        AudioSource audioSrc = vidObj.GetComponent<AudioSource>();
+        audioSrc.playOnAwake = false;
+        audioSrc.loop = false;
+        audioSrc.spatialBlend = 0f;
+        audioSrc.volume = Mathf.Clamp01(videoVolume);
 
         VideoPlayer vp = vidObj.GetComponent<VideoPlayer>();
         vp.playOnAwake = false;
         vp.isLooping = true;
+        vp.source = VideoSource.VideoClip;
         vp.renderMode = VideoRenderMode.RenderTexture;
-        vp.audioOutputMode = VideoAudioOutputMode.None;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        vp.audioOutputMode = VideoAudioOutputMode.Direct;
+#else
+        vp.audioOutputMode = VideoAudioOutputMode.AudioSource;
+#endif
 
         GameObject capObj = new GameObject("CaptionText", typeof(RectTransform), typeof(TextMeshProUGUI));
         capObj.transform.SetParent(slotObj.transform, false);
@@ -618,7 +813,10 @@ public class DefectInfoPanel : MonoBehaviour
             videoView = rawImg,
             videoFitter = vidFitter,
             videoPlayer = vp,
-            captionText = capTmp
+            audioSource = audioSrc,
+            captionText = capTmp,
+            zoomBadgeText = badgeTmp,
+            clickHandler = frameClick
         };
 
         mediaPool.Add(instance);

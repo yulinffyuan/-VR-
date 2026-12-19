@@ -8,6 +8,8 @@ public class VisualEffectManager : MonoBehaviour
     public static bool IsParanoidGlobalActive { get; private set; } = false;
     public static bool IsPsychosisGlobalActive { get; private set; } = false;
 
+    public const int GroupDefectId = 9;
+    internal ParanoidHeartbeatController GroupHeartbeat { get; set; }
     public const int PsychosisDefectId = 10;
 
     [Header("Volume 參考")]
@@ -33,6 +35,20 @@ public class VisualEffectManager : MonoBehaviour
 
     [Header("一般切換設定")]
     public float transitionSpeed = 2.0f;
+
+    [Header("遠視光學模糊參數（遠近皆模糊，看近比看遠更模糊）")]
+    [Tooltip("遠處基礎模糊半徑（以 1080p 螢幕高度為基準像素，數值大於 0 可讓看遠也看不清楚）")]
+    [Range(0f, 30f)]
+    public float hyperopiaFarBlurRadius = 5.5f;
+    [Tooltip("近處最大模糊半徑（以 1080p 螢幕高度為基準像素，需大於遠處半徑以呈現近處更不清楚）")]
+    [Range(0f, 40f)]
+    public float hyperopiaNearBlurRadius = 19.0f;
+    [Tooltip("達到最大近處模糊的距離（公尺）")]
+    [Min(0.1f)]
+    public float hyperopiaNearDistance = 1.0f;
+    [Tooltip("趨近遠處基礎模糊的距離（公尺）")]
+    [Min(0.5f)]
+    public float hyperopiaFarDistance = 14.0f;
 
     [Header("K他命解離參數")]
     public float baseFOV = 60f;
@@ -85,14 +101,22 @@ public class VisualEffectManager : MonoBehaviour
     private bool psychosisComponentsInitialized;
 
     private float ketamineWeight = 0f;
+    private float hyperopiaWeight = 0f;
     private float akinetopsiaWeight = 0f;
     private float macularWeight = 0f;
     private ColorAdjustments shroomsColor;
+    private HyperopiaBlurPass hyperopiaBlurPass;
+    private Material hyperopiaBlurMaterial;
 
     private Vignette paranoidVignetteComp;
     private ColorAdjustments paranoidColorComp;
     private float currentParanoidVignette = 0f;
     private float currentParanoidExposure = 0f;
+
+    void OnEnable()
+    {
+        RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+    }
 
     void Start()
     {
@@ -100,6 +124,7 @@ public class VisualEffectManager : MonoBehaviour
         if (myopiaVolume != null) myopiaVolume.weight = 0f;
         if (migraineVolume != null) migraineVolume.weight = 0f;
         if (ketamineVolume != null) ketamineVolume.weight = 0f;
+        hyperopiaWeight = 0f;
         if (hyperopiaVolume != null) hyperopiaVolume.weight = 0f;
         if (macularVolume != null) macularVolume.weight = 0f;
 
@@ -147,12 +172,12 @@ public class VisualEffectManager : MonoBehaviour
             case 6: isShroomsActive = true; break;
             case 7: isAkinetopsiaActive = true; break;
             case 8: isMacularActive = true; break;
-            case 9:
+            case GroupDefectId:
                 isParanoidActive = true;
                 IsParanoidGlobalActive = true;
                 // 進遊戲時立即設定初始四周暗角與低飽和度，避免第一幀全亮
-                currentParanoidVignette = paranoidNormalVignette;
-                currentParanoidExposure = paranoidNormalExposure;
+                currentParanoidVignette = .19f;
+                currentParanoidExposure = -.06f;
                 if (paranoidVolume != null) paranoidVolume.weight = 1f;
                 ApplyParanoidOverridesImmediate();
                 break;
@@ -167,6 +192,8 @@ public class VisualEffectManager : MonoBehaviour
 
     void OnDisable()
     {
+        RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        hyperopiaWeight = 0f;
         IsParanoidGlobalActive = false;
         IsPsychosisGlobalActive = false;
         ApplyPsychosisModeState(false);
@@ -174,6 +201,15 @@ public class VisualEffectManager : MonoBehaviour
         AkinetopsiaRenderFeature.effectIntensity = 0f;
         VisualAfterimageRenderFeature.isGlobalActive = false;
         VisualAfterimageRenderFeature.trailIntensity = 0f;
+    }
+
+    void OnDestroy()
+    {
+        if (hyperopiaBlurMaterial != null)
+        {
+            CoreUtils.Destroy(hyperopiaBlurMaterial);
+            hyperopiaBlurMaterial = null;
+        }
     }
 
     void Update()
@@ -185,7 +221,9 @@ public class VisualEffectManager : MonoBehaviour
         UpdateVolumeWeight(colorBlindVolume, isColorBlindActive);
         UpdateVolumeWeight(myopiaVolume, isMyopiaActive);
         UpdateVolumeWeight(migraineVolume, isMigraineActive);
-        UpdateVolumeWeight(hyperopiaVolume, isHyperopiaActive);
+        float targetHyperopia = isHyperopiaActive ? 1.0f : 0.0f;
+        hyperopiaWeight = Mathf.MoveTowards(hyperopiaWeight, targetHyperopia, transitionSpeed * Time.deltaTime);
+        if (hyperopiaVolume != null) hyperopiaVolume.weight = hyperopiaWeight;
         UpdateVolumeWeight(shroomsVolume, isShroomsActive);
         UpdateVolumeWeight(paranoidVolume, isParanoidActive);
 
@@ -284,6 +322,13 @@ public class VisualEffectManager : MonoBehaviour
     private void UpdateParanoidVisualStages()
     {
         if (paranoidVolume == null || !isParanoidActive) return;
+        if (GroupHeartbeat)
+        {
+            currentParanoidVignette = GroupHeartbeat.Vignette;
+            currentParanoidExposure = -.06f - .22f * GroupHeartbeat.Intensity;
+            ApplyParanoidOverridesImmediate();
+            return;
+        }
 
         PerceptualAudioManager.ParanoidWhisperStage stage = (PerceptualAudioManager.Instance != null)
             ? PerceptualAudioManager.Instance.CurrentWhisperStage
@@ -342,8 +387,58 @@ public class VisualEffectManager : MonoBehaviour
 
         if (paranoidColorComp != null)
         {
-            paranoidColorComp.saturation.Override(paranoidBaseSaturation);
+            paranoidColorComp.saturation.Override(GroupHeartbeat ? -12f - 22f * GroupHeartbeat.Intensity : paranoidBaseSaturation);
             paranoidColorComp.postExposure.Override(currentParanoidExposure);
+        }
+    }
+
+    private bool EnsureHyperopiaPass()
+    {
+        if (hyperopiaBlurMaterial == null)
+        {
+            Shader shader = Resources.Load<Shader>("Shaders/HyperopiaBlur");
+            if (shader == null)
+                shader = Shader.Find("Hidden/Custom/HyperopiaBlur");
+            if (shader == null)
+                return false;
+
+            hyperopiaBlurMaterial = CoreUtils.CreateEngineMaterial(shader);
+        }
+
+        if (hyperopiaBlurPass == null)
+            hyperopiaBlurPass = new HyperopiaBlurPass();
+
+        return hyperopiaBlurMaterial != null;
+    }
+
+    private void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
+    {
+        if (hyperopiaWeight <= 0.001f || camera == null || camera.cameraType != CameraType.Game)
+            return;
+
+        if (mainCamera != null && camera != mainCamera && !camera.stereoEnabled)
+            return;
+
+        if (!EnsureHyperopiaPass())
+            return;
+
+        float farRadius = Mathf.Max(0f, hyperopiaFarBlurRadius);
+        float nearRadius = Mathf.Max(farRadius, hyperopiaNearBlurRadius);
+        float nearDist = Mathf.Max(0.1f, hyperopiaNearDistance);
+        float farDist = Mathf.Max(nearDist + 0.1f, hyperopiaFarDistance);
+
+        hyperopiaBlurPass.Setup(
+            hyperopiaBlurMaterial,
+            hyperopiaWeight,
+            farRadius,
+            nearRadius,
+            nearDist,
+            farDist);
+
+        UniversalAdditionalCameraData cameraData = camera.GetUniversalAdditionalCameraData();
+        if (cameraData != null && cameraData.scriptableRenderer != null)
+        {
+            cameraData.scriptableRenderer.EnqueuePass(hyperopiaBlurPass);
         }
     }
 
@@ -388,6 +483,8 @@ public class VisualEffectManager : MonoBehaviour
         IsPsychosisGlobalActive = false;
         ApplyPsychosisModeState(false);
         ketamineWeight = 0f;
+        hyperopiaWeight = 0f;
+        if (hyperopiaVolume != null) hyperopiaVolume.weight = 0f;
         akinetopsiaWeight = 0f;
         macularWeight = 0f;
         currentParanoidVignette = 0f;

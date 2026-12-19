@@ -30,6 +30,17 @@ MonoBehaviour:
       onlyIfVisited: 0
       replaceWithPhrase: 0
     main:
+      drift:
+        enabled: 1
+        minSpeed: 12
+        maxSpeed: 21
+        maxTilt: 2.5
+        gap: 18
+        widthPercent: 96
+        heightPercent: 94
+        freezeOnFocus: 1
+        slowDown: 1
+        finalSpeedPercent: 35
       intent: "\u6211\u60F3\u7B54\u61C9\u5979\uFF0C<color=#116D62>\u73FE\u5728\u5C31\u53BB\u627E</color>\u3002"
       fragments:
       - text: "\u5C31\u53BB\u627E\u3002"
@@ -55,6 +66,17 @@ MonoBehaviour:
         onlyIfVisited: 0
         replaceWithPhrase: 0
       reply:
+        drift:
+          enabled: 1
+          minSpeed: 3
+          maxSpeed: 6
+          maxTilt: 1
+          gap: 20
+          widthPercent: 84
+          heightPercent: 85
+          freezeOnFocus: 1
+          slowDown: 1
+          finalSpeedPercent: 30
         intent: "\u544A\u8A34\u5979\uFF0C\u6211\u9858\u610F\u5E6B\u5FD9\u3002"
         fragments:
         - text: "\u6211\u53BB\u627E\u3002"
@@ -97,6 +119,17 @@ MonoBehaviour:
       onlyIfVisited: 0
       replaceWithPhrase: 0
     main:
+      drift:
+        enabled: 1
+        minSpeed: 23
+        maxSpeed: 42
+        maxTilt: 4
+        gap: 16
+        widthPercent: 100
+        heightPercent: 100
+        freezeOnFocus: 1
+        slowDown: 1
+        finalSpeedPercent: 36
       intent: "\u6211<color=#116D62>\u6C92\u627E\u5230\u96A8\u8EAB\u789F</color>\uFF0C\u60F3\u518D<color=#116D62>\u78BA\u8A8D\u540C\u5B78\u7684\u540D\u5B57</color>\u2026\u2026"
       fragments:
       - text: "\u62BD\u5C5C\u88E1\u7684\u7D19"
@@ -133,6 +166,17 @@ MonoBehaviour:
         onlyIfVisited: 0
         replaceWithPhrase: 0
       reply:
+        drift:
+          enabled: 1
+          minSpeed: 3
+          maxSpeed: 7
+          maxTilt: 1
+          gap: 20
+          widthPercent: 88
+          heightPercent: 88
+          freezeOnFocus: 1
+          slowDown: 1
+          finalSpeedPercent: 25
         intent: "\u5148\u544A\u8A34\u5979\uFF0C\u6211<color=#116D62>\u6C92\u627E\u5230\u96A8\u8EAB\u789F</color>\u3002"
         fragments:
         - text: "\u6211\u6C92\u627E\u5230\u96A8\u8EAB\u789F\u3002"
@@ -152,6 +196,17 @@ MonoBehaviour:
         onlyIfVisited: 0
         replaceWithPhrase: 0
       reply:
+        drift:
+          enabled: 1
+          minSpeed: 4
+          maxSpeed: 8
+          maxTilt: 1.2
+          gap: 20
+          widthPercent: 92
+          heightPercent: 90
+          freezeOnFocus: 1
+          slowDown: 1
+          finalSpeedPercent: 25
         intent: "\u6211\u60F3\u518D\u554F\u4E00\u6B21\uFF0C<color=#116D62>\u662F\u8AB0\u7684\u5EA7\u4F4D</color>\uFF1F"
         fragments:
         - text: "\u662F\u8AB0\u7684\u5EA7\u4F4D\u55CE\uFF1F"
@@ -183,6 +238,17 @@ MonoBehaviour:
       onlyIfVisited: 0
       replaceWithPhrase: 0
     main:
+      drift:
+        enabled: 1
+        minSpeed: 16
+        maxSpeed: 29
+        maxTilt: 3
+        gap: 18
+        widthPercent: 96
+        heightPercent: 97
+        freezeOnFocus: 1
+        slowDown: 1
+        finalSpeedPercent: 35
       intent: "\u6211\u60F3\u628A<color=#116D62>\u627E\u5230\u7684\u96A8\u8EAB\u789F</color>\u4EA4\u7D66\u5979\u3002"
       fragments:
       - text: "\u5C55\u89BD\u7684\u4F5C\u54C1"
@@ -211,6 +277,17 @@ MonoBehaviour:
         onlyIfVisited: 0
         replaceWithPhrase: 0
       reply:
+        drift:
+          enabled: 1
+          minSpeed: 3
+          maxSpeed: 6
+          maxTilt: 1
+          gap: 20
+          widthPercent: 84
+          heightPercent: 85
+          freezeOnFocus: 1
+          slowDown: 1
+          finalSpeedPercent: 30
         intent: "\u544A\u8A34\u5979\uFF0C\u6211\u627E\u5230\u4E86\u3002"
         fragments:
         - text: "\u6211\u627E\u5230\u4E86\u3002"

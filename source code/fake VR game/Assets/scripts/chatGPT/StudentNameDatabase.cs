@@ -11,9 +11,9 @@ public sealed class StudentNameDatabase : ScriptableObject
         public AudioClip instructionClip;
         [Min(0f), Tooltip("從這段指示開始到姓名第一個字的秒數")]
         public float nameStartSeconds = 0.45f;
-        [Tooltip("第二個聲音，只念這位同學的名字。")]
+        [Tooltip("單獨念這位同學的姓名。首次委託作為另一個聲音，也能用來產生這位同學的清楚確認配音。")]
         public AudioClip overlapNameClip;
-        [Tooltip("櫃檯女孩：是○○的座位喔。")]
+        [Tooltip("已含本名的完整確認句。可直接放入錄音，或按下方按鈕用共用句和姓名產生。")]
         public AudioClip confirmationClip;
     }
 
@@ -34,6 +34,12 @@ public sealed class StudentNameDatabase : ScriptableObject
     public float nameOverlayOpacity = 0.58f;
     [Min(0.1f), Tooltip("沒掛齊配音時，兩個名字重疊的秒數。有配音時依第二個聲音的播放進度。")]
     public float silentOverlapSeconds = 1.15f;
+
+    [Header("清楚確認配音製作（選填）")]
+    [Tooltip("不含名字的共用句，例如「是……的座位喔」。設定後可在下方產生各同學的完整確認句。")]
+    public AudioClip confirmationTemplate;
+    [Min(0f), Tooltip("共用句中間的停頓位置，單位為秒。調整後請重新產生確認配音。")]
+    public float confirmationInsertSeconds = 0.54f;
 
     [Header("櫃檯女孩共用台詞")]
     public AudioClip greeting;

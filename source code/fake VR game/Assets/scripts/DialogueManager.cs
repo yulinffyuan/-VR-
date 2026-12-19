@@ -28,7 +28,7 @@ public class DialogueLine
     public AudioClip voiceClip;
 
     [TextArea(2, 5)]
-    [Tooltip("【被害妄想症模式專用】若填寫此欄，在被害妄想症模式下會播原本的 Voice Clip，但對話框文字會改顯示這裡的威脅內容")]
+    [Tooltip("舊版字幕備份。小組任務保留原話，主角的解讀另外顯示。")]
     public string paranoidContent;
 
     [Header("NPC 轉向與動畫連動（選填）")]
@@ -482,8 +482,9 @@ public class DialogueManager : MonoBehaviour
 
     private bool IsParanoidActive()
     {
-        return VisualEffectManager.IsParanoidGlobalActive ||
-               PlayerPrefs.GetInt("SelectedDefect", 0) == 9;
+        // 僅保留開發時在其他場景試看的舊效果。
+        return VisualEffectManager.IsParanoidGlobalActive &&
+               PlayerPrefs.GetInt("SelectedDefect", 0) != VisualEffectManager.GroupDefectId;
     }
 
     private void SetTouchUIVisible(bool visible)

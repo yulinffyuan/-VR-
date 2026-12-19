@@ -8,6 +8,8 @@ using Database = LostUsbDialogueDatabase;
 internal sealed class LostUsbPhraseRound
 {
     public readonly string Intent;
+    public readonly LostUsbPhraseMotion Motion;
+    public float Progress => Mathf.Clamp01((float)Picks.Count / Mathf.Max(1, ordered.Length));
     public readonly string[] Pieces;
     public readonly List<int> Picks = new();
     public readonly string Speaker;
@@ -20,6 +22,7 @@ internal sealed class LostUsbPhraseRound
     public LostUsbPhraseRound(Database.Round data, Func<string, string> expand, string speaker,
         AudioClip voice = null, string alreadySaid = null)
     {
+        Motion = new LostUsbPhraseMotion(data?.drift ?? new Database.Drift());
         Speaker = speaker;
         Voice = voice;
         AlreadySaid = Key(expand(alreadySaid));

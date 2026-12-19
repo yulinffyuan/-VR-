@@ -282,6 +282,7 @@ public class TaskTriggerPoint : MonoBehaviour
         int currentStep = (cachedTaskManager != null) ? cachedTaskManager.CurrentStepIndex : -1;
         int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
 
+        if (currentDefect == VisualEffectManager.GroupDefectId) return;
         ActiveTriggerRule rule = ResolveActiveRule(currentDefect, currentStep);
         if (!rule.isValid) return;
 

@@ -103,15 +103,15 @@ public class TaskManager : MonoBehaviour
     /// </summary>
     public void LoadTaskForDefect(int defectId)
     {
-        activeProfile = null;
-        for (int i = 0; i < taskProfiles.Count; i++)
+        // 先讓 Awake 的舊座位、觸發區完成綁定，再建立本局專用的五步任務。
+        // 不修改場景中的序列化清單，也不讓舊的第 2、3 步覆寫新導引點。
+        if (defectId == VisualEffectManager.GroupDefectId)
         {
-            if (taskProfiles[i].defectId == defectId)
-            {
-                activeProfile = taskProfiles[i];
-                break;
-            }
+            var group = GetComponent<ParanoidGroupTaskController>();
+            if (!group) group = gameObject.AddComponent<ParanoidGroupTaskController>();
+            activeProfile = group.Begin(this);
         }
+        else activeProfile = taskProfiles.Find(profile => profile.defectId == defectId);
 
         RefreshPanelVisibility();
         if (activeProfile == null)
@@ -154,9 +154,16 @@ public class TaskManager : MonoBehaviour
     /// </summary>
     public void CompleteCurrentStep()
     {
-        // 此情境只能由指定的對話與座位互動推進，避免其他展品的通用事件跳過確認。
-        if (activeProfile?.defectId == VisualEffectManager.PsychosisDefectId) return;
+        // 兩個情境各自由專屬控制器推進，通用展品和舊觸發器不能跳過對話。
+        if (activeProfile?.defectId == VisualEffectManager.PsychosisDefectId ||
+            activeProfile?.defectId == VisualEffectManager.GroupDefectId) return;
         AdvanceStep();
+    }
+
+    internal void CompleteGroupStep(int expectedStep)
+    {
+        if (activeProfile?.defectId == VisualEffectManager.GroupDefectId && CurrentStepIndex == expectedStep)
+            AdvanceStep();
     }
 
     internal void CompleteUsbStep(int expectedStep)

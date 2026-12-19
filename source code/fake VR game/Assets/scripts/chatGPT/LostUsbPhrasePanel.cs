@@ -25,7 +25,12 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
     private DialogueManager dialogue;
     private DialogueCardView skin;
     private Sprite rounded;
-    private RectTransform screen, shade, card, editor, preview, strip;
+    private RectTransform screen, shade, card, editor, preview, strip, bank;
+    private Button motionToggle;
+    private Canvas canvas;
+    private bool floating;
+    private float relinkAt;
+    private readonly List<(Button button, Vector2 center)> navPoints = new();
     private TMP_Text badge, intent, sentence, hint;
     private Image icon, divider, background;
     private TMP_Text slot;
@@ -46,6 +51,7 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
         dialogue = manager;
         var panel = manager.dialogueCanvasGroup;
         screen = (RectTransform)panel.transform.parent;
+        canvas = panel.GetComponentInParent<Canvas>().rootCanvas;
         skin = panel.GetComponent<DialogueCardView>();
         rounded = panel.GetComponent<Image>().sprite;
         shade = Block("PhrasePuzzle", screen, Color.clear, false).rectTransform;
@@ -81,6 +87,11 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
         Stretch(slot.rectTransform);
         hint = Text(editor, 27, Muted, TextAlignmentOptions.MidlineLeft);
         undo = Control("Undo", editor, "收回上一段", Paper, Teal, () => Toggle(round.Picks[round.Picks.Count-1]));
+        motionToggle = Control("PauseDrift", editor, "暫停浮動", Paper, Teal, ToggleMotion);
+        // 任務欄的字型包含這個按鍵的完整字形，沿用相同的字重。
+        var guideText = TaskManager.Instance ? TaskManager.Instance.taskStepsText : null;
+        if (guideText && guideText.font) Caption(motionToggle).font = guideText.font;
+        bank = Block("Fragments", editor, new Color32(239, 244, 235, 255)).rectTransform;
         divider = Block("Line", editor, Line, false);
         help = Control("Help", editor, "請她幫忙", new Color32(255, 233, 205, 255),
             new Color32(133, 72, 31, 255), () => Exit(assist));
@@ -119,7 +130,7 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
         while (choices.Count < value.Pieces.Length)
         {
             int index = choices.Count;
-            var choice = Control("Piece" + index, editor, "", Color.white, Ink, () => Toggle(index));
+            var choice = Control("Piece" + index, bank, "", Color.white, Ink, () => Toggle(index));
             Glyph(choice, skin.CheckIcon, Teal, 29);
             OutlineTile(choice.image);
             choices.Add(choice);
@@ -146,24 +157,45 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
         badge.text = "整理思緒";
         icon.sprite = skin.ThoughtIcon;
         Refresh();
-        Select(choices[0]);
+        Select(AvailablePiece());
+    }
+
+    private Button AvailablePiece(int near = -1)
+    {
+        if (near >= 0 && choices[near].isActiveAndEnabled) return choices[near];
+        Button best = send;
+        float distance = float.PositiveInfinity;
+        foreach (var button in choices)
+        {
+            if (!button.isActiveAndEnabled) continue;
+            if (near < 0) return button;
+            float d = (Rect(button).anchoredPosition - Rect(choices[near]).anchoredPosition).sqrMagnitude;
+            if (d < distance) { best = button; distance = d; }
+        }
+        return best;
     }
 
     private void Toggle(int index)
     {
         round.Toggle(index);
         Refresh();
-        Select(choices[index]);
+        Select(AvailablePiece(index));
+    }
+
+    private void ToggleMotion()
+    {
+        round.Motion.Paused = !round.Motion.Paused;
+        Caption(motionToggle).text = round.Motion.Paused ? "繼續浮動" : "暫停浮動";
     }
 
     private void Refresh()
     {
-        const float gap = 16, row = 79;
         int count = round.Pieces.Length;
+        floating = round.Motion.Settings.enabled;
         float x = 18, y = 14;
         for (int i = 0; i < choices.Count; i++)
         {
-            choices[i].gameObject.SetActive(i < count);
+            choices[i].gameObject.SetActive(i < count && (!floating || !round.Picks.Contains(i)));
             picked[i].gameObject.SetActive(false);
         }
         foreach (int index in round.Picks)
@@ -178,31 +210,43 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
             Place(Rect(token), x, y, w, 66);
             x += w + 14;
         }
-        slot.transform.parent.gameObject.SetActive(round.Picks.Count < count && !round.Accepted && x + 102 < Inside);
+        bool emptyBank = floating && round.Picks.Count == 0;
+        slot.transform.parent.gameObject.SetActive(!emptyBank && round.Picks.Count < count && !round.Accepted && x + 102 < Inside);
         Place((RectTransform)slot.transform.parent, x, y, 86, 66);
         float slotHeight = y + 80;
         Place(strip, Pad, 127, Inside, slotHeight);
-        hint.text = round.Picks.Count == 0 ? "點選片段，開始整理" : "點選已拼好的片段可以收回";
+        hint.gameObject.SetActive(!floating || emptyBank);
+        hint.text = emptyBank ? "點選片段，幫我把話說完……" :
+            round.Picks.Count == 0 ? "點選片段，開始整理" : "點選已拼好的片段可以收回";
         float top = 127 + slotHeight;
-        Place(hint.rectTransform, Pad, top, Inside - 276, 75);
+        if (emptyBank) Place(hint.rectTransform, Pad + 28, 127, Inside - 56, slotHeight);
+        else Place(hint.rectTransform, Pad, top, Inside - 276, 75);
+        motionToggle.gameObject.SetActive(floating);
+        Caption(motionToggle).text = round.Motion.Paused ? "繼續浮動" : "暫停浮動";
+        Place(Rect(motionToggle), Pad, top + 3, 200, 69);
         Place(Rect(undo), Width-Pad-242, top+3, 242, 69);
         undo.interactable = send.interactable = round.Picks.Count > 0;
         top += 77;
-        int columns = Mathf.Min(count, Columns);
-        float cell = (Inside - (columns - 1) * gap) / columns;
+        var motion = round.Motion;
+        Vector2[] sizes = floating && motion.NeedsLayout ? new Vector2[count] : null;
         for (int i = 0; i < count; i++)
         {
             var button = choices[i];
-            Place(Rect(button), Pad + (cell+gap)*(i%columns), top + (row+gap)*(i/columns), cell, row);
-            bool marked = round.Picks.Contains(i);
+            bool marked = !floating && round.Picks.Contains(i);
             var label = Caption(button);
             label.text = round.Pieces[i];
             label.color = marked ? Teal : Ink;
             button.image.color = marked ? new Color32(229, 243, 236, 255) : Color.white;
             button.transform.Find("Glyph").gameObject.SetActive(marked);
             FitLabel(label, marked ? 54 : 12, 12);
+            if (sizes != null)
+            {
+                float preferred = label.GetPreferredValues(label.text, Mathf.Infinity, Mathf.Infinity).x;
+                sizes[i] = new Vector2(Mathf.Clamp(preferred + 74, 162, 450), 82);
+            }
         }
-        top += ((count + columns - 1) / columns) * (row+gap) + 6;
+        if (sizes != null) motion.Arrange(Inside, sizes);
+        top += LayoutPieces(top);
         Place(divider.rectTransform, Pad, top, Inside, 2);
         Place(Rect(help), Pad, top+22, 272, 84);
         Place(Rect(send), Width-Pad-274, top+22, 274, 84);
@@ -210,6 +254,72 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
         Layout();
         NavigationLinks();
     }
+
+    private float LayoutPieces(float top)
+    {
+        int count = round.Pieces.Length;
+        const float gap = 16, row = 79;
+        int columns = Mathf.Min(count, Columns);
+        float cell = (Inside - (columns - 1) * gap) / columns;
+        float height = floating ? round.Motion.Height : ((count + columns - 1) / columns) * (row + gap) - gap;
+        bank.GetComponent<Image>().enabled = floating;
+        Place(bank, Pad, top, Inside, height);
+        for (int i = 0; i < count; i++)
+        {
+            var rect = Rect(choices[i]);
+            if (floating)
+            {
+                var tile = round.Motion.Tiles[i];
+                rect.anchorMin = rect.anchorMax = new Vector2(0, 1);
+                rect.pivot = new Vector2(.5f, .5f);
+                rect.sizeDelta = tile.Size;
+                rect.localRotation = Quaternion.Euler(0, 0, tile.Angle);
+                rect.anchoredPosition = new Vector2(tile.Center.x, -tile.Center.y);
+            }
+            else
+            {
+                rect.localRotation = Quaternion.identity;
+                Place(rect, (cell + gap) * (i % columns), (row + gap) * (i / columns), cell, row);
+            }
+        }
+        return height + 22;
+    }
+
+    private void UpdateMotion(GameObject selected)
+    {
+        var motion = round.Motion;
+        var config = motion.Settings;
+        if (floating != config.enabled || (floating && motion.NeedsLayout)) Refresh();
+        if (!floating || motion.Paused) return;
+
+        var pointer = new Vector2(-1000, -1000);
+        if (config.freezeOnFocus && Mouse.current != null && !PlayerTouching())
+        {
+            var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(bank, Mouse.current.position.ReadValue(),
+                camera, out var local)) pointer = new Vector2(local.x, -local.y);
+        }
+        for (int i = 0; i < motion.Tiles.Length; i++)
+        {
+            var button = choices[i];
+            var tile = motion.Tiles[i];
+            Vector2 delta = pointer - tile.Center;
+            bool near = Mathf.Abs(delta.x) < tile.HalfBounds.x + 22 && Mathf.Abs(delta.y) < tile.HalfBounds.y + 22;
+            tile.Pinned = !button.isActiveAndEnabled || button.IsPressed() ||
+                (config.freezeOnFocus && (button.IsHighlighted() || selected == button.gameObject || near));
+        }
+        motion.Step(Time.deltaTime, round.Progress);
+        for (int i = 0; i < motion.Tiles.Length; i++)
+        {
+            var tile = motion.Tiles[i];
+            var rect = Rect(choices[i]);
+            var position = new Vector2(tile.Center.x, -tile.Center.y);
+            if (rect.anchoredPosition != position) rect.anchoredPosition = position;
+        }
+        if (Time.unscaledTime >= relinkAt) NavigationLinks();
+    }
+
+    private static bool PlayerTouching() => Touchscreen.current?.primaryTouch.press.isPressed == true;
 
     private void Review()
     {
@@ -244,35 +354,57 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
     // 把導覽限制在拼句面板。EventSystem 負責方向鍵、手把搖桿及 Submit（A / Enter）。
     private void NavigationLinks()
     {
+        relinkAt = Time.unscaledTime + .12f;
+        navPoints.Clear();
         foreach (var b in controls)
         {
             if (!b.isActiveAndEnabled || !b.interactable) continue;
-            Button Neighbor(Vector2 direction)
-            {
-                Button best = null;
-                float score = 0;
-                Vector2 center = shade.InverseTransformPoint(Rect(b).TransformPoint(Rect(b).rect.center));
-                foreach (var other in controls)
-                {
-                    if (other == b || !other.isActiveAndEnabled || !other.interactable) continue;
-                    Vector2 point = shade.InverseTransformPoint(Rect(other).TransformPoint(Rect(other).rect.center));
-                    Vector2 delta = point - center;
-                    float forward = Vector2.Dot(direction, delta);
-                    if (forward <= 1) continue;
-                    float weight = forward / (delta.sqrMagnitude + 4 * (delta.sqrMagnitude - forward*forward));
-                    if (weight <= score) continue;
-                    score = weight;
-                    best = other;
-                }
-                return best;
-            }
-            b.navigation = new Navigation
+            var r = Rect(b);
+            navPoints.Add((b, shade.InverseTransformPoint(r.TransformPoint(r.rect.center))));
+        }
+
+        // 依目前位置分行。左右能依閱讀順序遍歷所有片段，避免不規則分布造成手把死角。
+        navPoints.Sort((a, b) => b.center.y.CompareTo(a.center.y));
+        for (int start = 0; start < navPoints.Count;)
+        {
+            int end = start + 1;
+            float row = navPoints[start].center.y - 64 * card.localScale.y;
+            while (end < navPoints.Count && navPoints[end].center.y > row) end++;
+            navPoints.Sort(start, end - start, ByX);
+            start = end;
+        }
+        for (int i = 0; i < navPoints.Count; i++)
+        {
+            var point = navPoints[i];
+            point.button.navigation = new Navigation
             {
                 mode = Navigation.Mode.Explicit,
-                selectOnLeft = Neighbor(Vector2.left), selectOnRight = Neighbor(Vector2.right),
-                selectOnUp = Neighbor(Vector2.up), selectOnDown = Neighbor(Vector2.down)
+                selectOnLeft = i == 0 ? null : navPoints[i-1].button,
+                selectOnRight = i + 1 < navPoints.Count ? navPoints[i+1].button : null,
+                selectOnUp = VerticalNeighbor(point.center, 1),
+                selectOnDown = VerticalNeighbor(point.center, -1)
             };
         }
+    }
+
+    private static readonly IComparer<(Button button, Vector2 center)> ByX =
+        Comparer<(Button button, Vector2 center)>.Create((a,b) => a.center.x.CompareTo(b.center.x));
+
+    private Button VerticalNeighbor(Vector2 center, int sign)
+    {
+        Button best = null;
+        float score = 0;
+        foreach (var other in navPoints)
+        {
+            Vector2 delta = other.center - center;
+            float forward = delta.y * sign;
+            if (forward <= 1) continue;
+            float weight = forward / (delta.sqrMagnitude + 4 * delta.x * delta.x);
+            if (weight <= score) continue;
+            score = weight;
+            best = other.button;
+        }
+        return best;
     }
 
     private void Select(Button btn)
@@ -286,11 +418,12 @@ public sealed class LostUsbPhrasePanel : MonoBehaviour
         if (!Open || PauseMenuManager.IsMenuOpen || Time.timeScale <= 0) return;
         Layout();
         var events = EventSystem.current;
+        if (!reviewing) UpdateMotion(events ? events.currentSelectedGameObject : null);
         if (!events) return;
         var selected = events.currentSelectedGameObject;
         if (!selected || !selected.activeInHierarchy || !selected.transform.IsChildOf(shade))
         {
-            Select(reviewing ? next : choices[0]);
+            Select(reviewing ? next : AvailablePiece());
             selected = events.currentSelectedGameObject;
         }
         if (!selected || !selected.transform.IsChildOf(shade)) return;

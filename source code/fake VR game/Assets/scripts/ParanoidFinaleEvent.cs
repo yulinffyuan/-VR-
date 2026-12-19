@@ -94,6 +94,11 @@ public class ParanoidFinaleEvent : MonoBehaviour
 
     void Awake()
     {
+        if (PlayerPrefs.GetInt("SelectedDefect", 0) == VisualEffectManager.GroupDefectId)
+        {
+            enabled = false;
+            return;
+        }
         ResolvePlayerAndCameraTransforms();
         ResolveDarkFigureReference();
         SetupOverlapAudioChannels();
@@ -177,6 +182,7 @@ public class ParanoidFinaleEvent : MonoBehaviour
 
     public void TriggerParanoidFinale()
     {
+        if (PlayerPrefs.GetInt("SelectedDefect", 0) == VisualEffectManager.GroupDefectId) return;
         if (triggerOnce && hasTriggered) return;
 
         if (onlyInParanoidMode)

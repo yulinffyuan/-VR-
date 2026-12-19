@@ -64,7 +64,7 @@ public sealed class LostUsbDialogueDatabaseEditor : Editor
         if (!data.isExpanded) return;
         EditorGUILayout.PropertyField(data.FindPropertyRelative("enabled"), new GUIContent("啟用拼句"));
         Section(key + ".before", "拼句前的對話與獨白", true);
-        EditorGUILayout.HelpBox("片段依清單位置排在畫面上。填 1、2、3… 指定拼句順序，填 0 為干擾片段。", MessageType.None);
+        EditorGUILayout.HelpBox("漂浮時隨機散開，關閉時依清單排列。填 1、2、3… 指定拼句順序，填 0 為干擾片段。", MessageType.None);
         Round(data.FindPropertyRelative("main"));
         var help = data.FindPropertyRelative("help");
         EditorGUILayout.Space(4);
@@ -98,14 +98,46 @@ public sealed class LostUsbDialogueDatabaseEditor : Editor
             question.FindPropertyRelative("clerkAnimation").intValue = 1;
             item.FindPropertyRelative("alreadySaid").stringValue = "";
             var reply = item.FindPropertyRelative("reply");
+            reply.FindPropertyRelative("drift").boxedValue = new Database.Guidance().reply.drift;
             reply.FindPropertyRelative("intent").stringValue = "";
             reply.FindPropertyRelative("fragments").ClearArray();
             reply.FindPropertyRelative("alternatives").ClearArray();
         }
     }
 
+    private static void Drift(SerializedProperty settings)
+    {
+        using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+        SerializedProperty Field(string name) => settings.FindPropertyRelative(name);
+        var enabled = Field("enabled");
+        string summary = enabled.boolValue ? $"{Field("minSpeed").floatValue:0.#} – {Field("maxSpeed").floatValue:0.#}  單位／秒" : "固定排列";
+        settings.isExpanded = EditorGUILayout.Foldout(settings.isExpanded, "片段漂浮設定  ·  " + summary, true);
+        if (!settings.isExpanded) return;
+        EditorGUILayout.PropertyField(enabled, new GUIContent("啟用漂浮", "關閉後恢復原來的格狀排列。速度設為 0 可保留靜態散布。"));
+        if (!enabled.boolValue) return;
+        var min = Field("minSpeed");
+        var max = Field("maxSpeed");
+        EditorGUI.BeginChangeCheck();
+        EditorGUILayout.PropertyField(min, new GUIContent("最低速度", "以對話卡片的 UI 單位計算，卡片寬度為 1420。"));
+        if (EditorGUI.EndChangeCheck() && min.floatValue > max.floatValue) max.floatValue = min.floatValue;
+        EditorGUI.BeginChangeCheck();
+        EditorGUILayout.PropertyField(max, new GUIContent("最高速度"));
+        if (EditorGUI.EndChangeCheck() && max.floatValue < min.floatValue) min.floatValue = max.floatValue;
+        EditorGUILayout.PropertyField(Field("maxTilt"), new GUIContent("最大傾斜角度"));
+        EditorGUILayout.PropertyField(Field("gap"), new GUIContent("最小間距"));
+        EditorGUILayout.PropertyField(Field("widthPercent"), new GUIContent("活動區寬度 %"));
+        EditorGUILayout.PropertyField(Field("heightPercent"), new GUIContent("活動區高度 %"));
+        EditorGUILayout.PropertyField(Field("freezeOnFocus"), new GUIContent("聚焦時停住", "滑鼠靠近或鍵盤、手把選中片段時停止移動。觸控按住時一律停住。"));
+        var slow = Field("slowDown");
+        EditorGUILayout.PropertyField(slow, new GUIContent("隨拼句進度減速"));
+        if (slow.boolValue)
+            EditorGUILayout.PropertyField(Field("finalSpeedPercent"), new GUIContent("最後速度 %", "選取數達到完整句的片段數時，保留的原始速度比例。"));
+        EditorGUILayout.HelpBox("範圍不足時會自動擴大，避免文字重疊。每一輪求助都可以單獨設定。", MessageType.None);
+    }
+
     private static void Round(SerializedProperty round)
     {
+        Drift(round.FindPropertyRelative("drift"));
         EditorGUILayout.LabelField("主角想表達的意思", EditorStyles.boldLabel);
         EditorGUILayout.PropertyField(round.FindPropertyRelative("intent"), GUIContent.none);
         var pieces = round.FindPropertyRelative("fragments");
@@ -180,6 +212,8 @@ public sealed class LostUsbDialogueDatabaseEditor : Editor
             else
                 EditorGUILayout.HelpBox("兩個名字會在 {錯誤姓名} 的位置重疊，最後留下主角聽見的名字。配音、起點及字幕重疊強度可在 LostUsbVoices 調整。", MessageType.None);
         }
+        if (key == nameof(Database.confirm) || key == nameof(Database.repeatConfirm))
+            EditorGUILayout.HelpBox("「姓名 · 清楚確認」會依 {正確姓名} 選擇 Confirmation Clip。單句音檔請留空，以免每次都念同一人。可在 LostUsbVoices 產生各姓名的完整配音。", MessageType.None);
         if (key == nameof(Database.noteReminder))
             EditorGUILayout.HelpBox("確認後查錯桌時都會接續這段提醒。", MessageType.None);
         if (field.arraySize == 0)

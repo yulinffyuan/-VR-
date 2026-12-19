@@ -1,0 +1,815 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2ce1a90e91bc43c2b17dfc1901240fb0, type: 3}
+  m_Name: ParanoidDialogueDatabase
+  m_EditorClassIdentifier: Assembly-CSharp::ParanoidDialogueDatabase
+  heartbeat:
+    clip: {fileID: 8300000, guid: 367573db42d14233a986119dc4a1f65d, type: 3}
+    far: 12
+    near: 1
+    minBpm: 72
+    maxBpm: 128
+    volume: 0.75
+    rise: 1.5
+    fall: 5
+    linger: 2
+    listening: 0.6
+    suspicious: 1
+    retreat: 1.1
+    seeking: 0.3
+    accompanied: 0.55
+    pulse: 0.018
+    vignette: 0.19
+    darken: 0.25
+  route:
+    a: NPCS/gossip_girl
+    b: NPCS/gossip_girl2
+    friend: NPCS/wander_girl
+    audible: 11
+    clear: 4
+    volume: 0.88
+    notice: 3.5
+    glanceSeconds: 2
+    follow: 1.4
+    speed: 8
+    question: "\u6211\u60F3\u8DDF\u5979\u8AAA\u2026\u2026"
+    yes: "\u4F60\u53EF\u4EE5\u966A\u6211\u4E00\u8D77\u904E\u53BB\u55CE\uFF1F"
+    wait: "\u6211\u60F3\u5148\u4E00\u500B\u4EBA\u4F11\u606F\u4E00\u4E0B\u3002"
+  intro:
+  - id: G01_N
+    speaker: 0
+    text: "\u4ECA\u5929\u8981\u8DDF\u5927\u5BB6\u4E00\u8D77\u6E96\u5099\u4E0B\u661F\u671F\u7684\u5831\u544A\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G02_N
+    speaker: 0
+    text: "\u6628\u5929\u62CD\u7684\u7167\u7247\uFF0C\u62D6\u5230\u534A\u591C\u624D\u50B3\u7D66\u5979\u5011\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G03_N
+    speaker: 0
+    text: "\u5E0C\u671B\u6C92\u6709\u803D\u8AA4\u5230\u5927\u5BB6\u7684\u9032\u5EA6\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  distant:
+  - id: G04_A
+    speaker: 2
+    text: "\u5C01\u9762\u9019\u908A\u597D\u50CF\u6709\u9EDE\u64E0\u8036\u3002"
+    voice: {fileID: 8300000, guid: 9f5404c3df7530243a3ca810f7abc781, type: 3}
+    fragment: "\u2026\u2026"
+    windows:
+    - {x: 0, y: 0.11}
+    seconds: 0
+    trigger: talking
+  - id: G05_B
+    speaker: 3
+    text: "\u662F\u56E0\u70BA\u4E0B\u9762\u90A3\u884C\u5B57\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 448b405eda35f2c4fafc318e86aab8c7, type: 3}
+    fragment: "\u2026\u2026"
+    windows:
+    - {x: 0.8, y: 0.94}
+    seconds: 0
+    trigger: thinking
+  - id: G06_A
+    speaker: 2
+    text: "\u6211\u89BA\u5F97\uFF0C\u6D77\u5831\u4E0B\u9762\u90A3\u884C\u5C55\u89BD\u7684\u540D\u5B57\uFF0C\u5C31\u5148\u62FF\u6389\u597D\u4E86\u3002"
+    voice: {fileID: 8300000, guid: b9ddc18c124331c4c95fb8fd0294e698, type: 3}
+    fragment: "\u2026\u2026\u6211\u89BA\u5F97\u2026\u2026\u540D\u5B57\u2026\u2026\u62FF\u6389\u597D\u4E86\u3002"
+    windows:
+    - {x: 0.01, y: 0.14}
+    - {x: 0.55, y: 0.68}
+    - {x: 0.78, y: 1}
+    seconds: 0
+    trigger: talking2
+  - id: G07_B
+    speaker: 3
+    text: "\u55EF\uFF0C\u4E0A\u9762\u5DF2\u7D93\u6709\u5BEB\u4E86\uFF0C\u518D\u653E\u4E00\u6B21\u6709\u9EDE\u591A\u9918\u3002"
+    voice: {fileID: 8300000, guid: 1fd5d57d2408cbd40ae628c6ed41fbec, type: 3}
+    fragment: "\u55EF\u2026\u2026\u591A\u9918\u2026\u2026"
+    windows:
+    - {x: 0, y: 0.11}
+    - {x: 0.74, y: 1}
+    seconds: 0
+    trigger: talking
+  suspect:
+  - id: G08_N
+    speaker: 0
+    text: "\u2026\u2026\u540D\u5B57\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G09_N
+    speaker: 0
+    text: "\u5979\u5011\u5728\u8AAA\u6211\u7684\u540D\u5B57\u55CE\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G10_N
+    speaker: 0
+    text: "\u679C\u7136\uFF0C\u6628\u5929\u592A\u665A\u4EA4\u7167\u7247\u7684\u4E8B\u60C5\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G11_N
+    speaker: 0
+    text: "\u5979\u5011\u4E00\u76F4\u90FD\u89BA\u5F97\u6211\u6C92\u505A\u4EC0\u9EBC\u4E8B\u5427\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G12_N
+    speaker: 0
+    text: "\u6240\u4EE5\u624D\u8D81\u6211\u4E0D\u5728\u7684\u6642\u5019\uFF0C\u5546\u91CF\u8457\u8981\u628A\u6211\u7684\u540D\u5B57\u62FF\u6389\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  near:
+  - id: G13_A
+    speaker: 2
+    text: "\u4F60\u770B\uFF0C\u6295\u5F71\u7247\u653E\u5927\u7684\u6642\u5019\uFF0C\u6D77\u5831\u4E0A\u9762\u7684\u5B57\u5176\u5BE6\u6EFF\u6E05\u695A\u7684\u3002"
+    voice: {fileID: 8300000, guid: 5c73e1e9e5ef93845832067ed67a793d, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G14_B
+    speaker: 3
+    text: "\u771F\u7684\u8036\uFF0C\u90A3\u4E0B\u9762\u5C31\u7559\u5C55\u89BD\u65E5\u671F\u8DDF\u5730\u9EDE\u5C31\u597D\u4E86\u5427\uFF1F"
+    voice: {fileID: 8300000, guid: f4b7ed7d87a158a488c2f3c2171803e3, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G15_A
+    speaker: 2
+    text: "\u597D\u554A\uFF0C\u9019\u6A23\u7248\u9762\u4E5F\u6BD4\u8F03\u4E7E\u6DE8\u3002"
+    voice: {fileID: 8300000, guid: 0f76d43cb961dba438815c369e50b78b, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: apporved
+  - id: G16_B
+    speaker: 3
+    text: "\u90A3\u63A5\u4E0B\u4F86\u662F\u4F5C\u54C1\u4ECB\u7D39\u7684\u90E8\u5206\u2026\u2026"
+    voice: {fileID: 8300000, guid: 4d33f230a1b0e974bba7d6233af1a5c4, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G17_A
+    speaker: 2
+    text: "\u7B49\u4E00\u4E0B\uFF0C\u6211\u5148\u628A\u9019\u9801\u5B58\u8D77\u4F86\u3002"
+    voice: {fileID: 8300000, guid: 64c8bd5557cc0ab41a13fb92a9e3dc49, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  interpret:
+  - id: G18_N
+    speaker: 0
+    text: "\u2026\u2026\u6295\u5F71\u7247\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G19_N
+    speaker: 0
+    text: "\u5947\u602A\u2026\u2026\u525B\u624D\u660E\u660E\u5C31\u5728\u8AAA\u540D\u5B57\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G20_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G21_N
+    speaker: 0
+    text: "\u6211\u77E5\u9053\u4E86\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G22_N
+    speaker: 0
+    text: "\u5979\u5011\u4E00\u5B9A\u662F\u770B\u5230\u6211\u904E\u4F86\uFF0C\u624D\u6539\u804A\u6295\u5F71\u7247\u7684\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  attempt:
+  - id: G23_A
+    speaker: 2
+    text: "\u554A\uFF01\u4F60\u4F86\u5566\uFF01"
+    voice: {fileID: 8300000, guid: 9358c3840f900bb42bf7eedf8ade1481, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G24_B
+    speaker: 3
+    text: "\u6211\u5011\u6B63\u5728\u770B\u6628\u5929\u6574\u7406\u7684\u6771\u897F\uFF0C\u8981\u4E00\u8D77\u770B\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 1f0e5c329014c694791809b42401b8ee, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G25_P
+    speaker: 1
+    text: "\u554A\u2026\u2026\u6211\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G26_N
+    speaker: 0
+    text: "\u5979\u5011\u5728\u770B\u6211\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G27_N
+    speaker: 0
+    text: "\u525B\u525B\u624D\u8AAA\u8981\u628A\u6211\u7684\u540D\u5B57\u62FF\u6389\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G28_N
+    speaker: 0
+    text: "\u70BA\u4EC0\u9EBC\u73FE\u5728\u9084\u80FD\u9019\u9EBC\u81EA\u7136\u5730\u8DDF\u6211\u8AAA\u8A71\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G29_P
+    speaker: 1
+    text: "\u2026\u2026\u7B49\u6211\u4E00\u4E0B\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G30_A
+    speaker: 2
+    text: "\u597D\u554A\uFF0C\u6211\u5011\u90FD\u5728\u9019\u88E1\u3002"
+    voice: {fileID: 8300000, guid: 6c77e998f6369b44f809c5c8b0087b76, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G31_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G32_N
+    speaker: 0
+    text: "\u4E0D\u884C\u2026\u2026\u6211\u73FE\u5728\u6C92\u8FA6\u6CD5\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G33_N
+    speaker: 0
+    text: "\u5148\u96E2\u958B\u4E00\u4E0B\u597D\u4E86\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  leave:
+  - id: G34_N
+    speaker: 0
+    text: "\u660E\u660E\u53EA\u662F\u904E\u4F86\u8A0E\u8AD6\u5831\u544A\u800C\u5DF2\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G35_N
+    speaker: 0
+    text: "\u600E\u9EBC\u9023\u4E00\u53E5\u8A71\u90FD\u8AAA\u4E0D\u51FA\u4F86\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G36_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G37_N
+    speaker: 0
+    text: "\u5C0D\u4E86\uFF0C\u5979\u4ECA\u5929\u597D\u50CF\u4E5F\u6709\u4F86\u5B78\u6821\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G38_N
+    speaker: 0
+    text: "\u5982\u679C\u5979\u80FD\u966A\u6211\u4E00\u8D77\u904E\u53BB\u7684\u8A71\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  retry:
+  - id: G39_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G40_N
+    speaker: 0
+    text: "\u9084\u662F\u2026\u2026\u5148\u53BB\u627E\u5979\u597D\u4E86\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  seek:
+  - id: G41_F
+    speaker: 4
+    text: "\u54A6\uFF1F\u4F60\u4ECA\u5929\u4E0D\u662F\u8981\u8DDF\u7D44\u54E1\u8A0E\u8AD6\u5831\u544A\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 69e9c4b75f3a5a84e8ba00d403e58230, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G42_P
+    speaker: 1
+    text: "\u2026\u2026\u55EF\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G43_F
+    speaker: 4
+    text: "\u600E\u9EBC\u4E86\uFF1F\u9084\u597D\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 72a0d0ac90923614f9aa0cc68d0c26fc, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G44_P
+    speaker: 1
+    text: "\u6211\u525B\u525B\u2026\u2026\u597D\u50CF\u807D\u5230\u5979\u5011\u5728\u8AAA\u6211\u7684\u4E8B\u60C5\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G45_F
+    speaker: 4
+    text: "\u55EF\uFF1F"
+    voice: {fileID: 8300000, guid: 61c908992e8d3b14fbf295ab1e392b19, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  - id: G46_P
+    speaker: 1
+    text: "\u5979\u5011\u8AAA\u8981\u628A\u6211\u7684\u540D\u5B57\u62FF\u6389\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G47_P
+    speaker: 1
+    text: "\u53EF\u662F\u6211\u4E00\u9760\u8FD1\uFF0C\u5979\u5011\u5C31\u958B\u59CB\u8B1B\u5225\u7684\u4E8B\u60C5\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G48_P
+    speaker: 1
+    text: "\u6211\u4E0D\u77E5\u9053\u2026\u2026\u5979\u5011\u5230\u5E95\u9084\u8DDF\u5176\u4ED6\u4EBA\u8AAA\u4E86\u4EC0\u9EBC\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G49_F
+    speaker: 4
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  - id: G50_F
+    speaker: 4
+    text: "\u807D\u5230\u90A3\u4E9B\u8A71\uFF0C\u4F60\u4E00\u5B9A\u5F88\u4E0D\u5B89\u5427\uFF1F"
+    voice: {fileID: 8300000, guid: ffefbd4a482b8b04a9df3a7c4606ee85, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G51_P
+    speaker: 1
+    text: "\u2026\u2026\u55EF\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G52_F
+    speaker: 4
+    text: "\u90A3\u4F60\u73FE\u5728\u60F3\u600E\u9EBC\u8FA6\uFF1F"
+    voice: {fileID: 8300000, guid: 8f9574dfa7a01db47824a0fae0fb4022, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  accept:
+  - id: G53_P
+    speaker: 1
+    text: "\u4F60\u53EF\u4EE5\u2026\u2026\u966A\u6211\u4E00\u8D77\u904E\u53BB\u55CE\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G54_F
+    speaker: 4
+    text: "\u597D\u554A\u3002"
+    voice: {fileID: 8300000, guid: 200568e8771ee4645bc9c1ae78fc3c12, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G55_P
+    speaker: 1
+    text: "\u53EF\u662F\uFF0C\u4F60\u4E0D\u662F\u9084\u6709\u4E8B\u60C5\u8981\u505A\u55CE\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G56_F
+    speaker: 4
+    text: "\u6C92\u95DC\u4FC2\uFF0C\u6211\u73FE\u5728\u4E5F\u6C92\u90A3\u9EBC\u8D95\u3002"
+    voice: {fileID: 8300000, guid: 6cde992df52d9bc47a930b0320f0757f, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G57_F
+    speaker: 4
+    text: "\u9700\u8981\u6211\u5E6B\u4F60\u8DDF\u5979\u5011\u8AAA\u4EC0\u9EBC\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 0c424f460ab75174b80e154d074cd057, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  - id: G58_P
+    speaker: 1
+    text: "\u4E0D\u7528\u2026\u2026\u966A\u6211\u4E00\u8D77\u904E\u53BB\u5C31\u597D\u4E86\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G59_F
+    speaker: 4
+    text: "\u597D\uFF0C\u90A3\u6211\u5011\u4E00\u8D77\u8D70\u5427\u3002"
+    voice: {fileID: 8300000, guid: 52419a536d9a73e4cb08874d81347816, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: apporved
+  rest:
+  - id: G60_P
+    speaker: 1
+    text: "\u6211\u60F3\u2026\u2026\u5148\u4E00\u500B\u4EBA\u4F11\u606F\u4E00\u4E0B\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G61_F
+    speaker: 4
+    text: "\u597D\u554A\uFF0C\u6C92\u554F\u984C\u3002"
+    voice: {fileID: 8300000, guid: 4b3fb85f2c0e28748b5ac6506727c7b4, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G62_F
+    speaker: 4
+    text: "\u6211\u5C31\u5728\u9019\u9644\u8FD1\uFF0C\u6709\u9700\u8981\u518D\u4F86\u627E\u6211\u5C31\u597D\u3002"
+    voice: {fileID: 8300000, guid: 9748b843ae455f3488ede12dbbdcde8c, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  askAgain:
+  - id: G63_F
+    speaker: 4
+    text: "\u9084\u597D\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 6b551261c3631d5438d1f3b057e48dff, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G64_P
+    speaker: 1
+    text: "\u2026\u2026\u55EF\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G65_F
+    speaker: 4
+    text: "\u6709\u4EC0\u9EBC\u6211\u53EF\u4EE5\u5E6B\u5FD9\u7684\u55CE\uFF1F"
+    voice: {fileID: 8300000, guid: 65af2d4630eee464f8357b7ef4361baf, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  together:
+  - id: G66_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G67_N
+    speaker: 0
+    text: "\u5979\u771F\u7684\u8DDF\u904E\u4F86\u4E86\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  returnChat:
+  - id: G68_B
+    speaker: 3
+    text: "\u90A3\u7167\u7247\u7684\u9806\u5E8F\u8981\u600E\u9EBC\u6392\uFF1F"
+    voice: {fileID: 8300000, guid: 2495a9399b3f6a04b88a319895eef7d1, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  - id: G69_A
+    speaker: 2
+    text: "\u6211\u5728\u60F3\u8981\u4E0D\u8981\u5148\u653E\u8D70\u5ECA\u7684\u90A3\u5F35\u2026\u2026"
+    voice: {fileID: 8300000, guid: e85255b7ffcf8464db707176a26c7acb, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  returnThought:
+  - id: G70_N
+    speaker: 0
+    text: "\u5979\u5011\u9084\u5728\u8A0E\u8AD6\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G71_N
+    speaker: 0
+    text: "\u5982\u679C\u6211\u904E\u53BB\u4E4B\u5F8C\uFF0C\u5979\u5011\u53C8\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G72_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G73_N
+    speaker: 0
+    text: "\u6C92\u95DC\u4FC2\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G74_N
+    speaker: 0
+    text: "\u9019\u6B21\u6709\u4EBA\u966A\u6211\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  reassure:
+  - id: G75_F
+    speaker: 4
+    text: "\u6211\u6709\u8DDF\u8457\u4F60\u5440\uFF0C\u600E\u9EBC\u4E86\uFF1F"
+    voice: {fileID: 8300000, guid: 3172286cc3ecf814aabce04948d89db7, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G76_F
+    speaker: 4
+    text: "\u4E0D\u7528\u6025\uFF0C\u6162\u6162\u8D70\u5C31\u597D\u3002"
+    voice: {fileID: 8300000, guid: 78f917960cf7a3c40859e00564baae6d, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G77_F
+    speaker: 4
+    text: "\u60F3\u5148\u505C\u4E00\u4E0B\u4E5F\u53EF\u4EE5\u5594\u3002"
+    voice: {fileID: 8300000, guid: 68698015da7bc714fb2b27f148172dfe, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  ready:
+  - id: G78_N
+    speaker: 0
+    text: "\u9084\u662F\u6709\u9EDE\u5BB3\u6015\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G80_N
+    speaker: 0
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G81_N
+    speaker: 0
+    text: "\u5148\u554F\u554F\u770B\uFF0C\u73FE\u5728\u8A0E\u8AD6\u5230\u54EA\u88E1\u4E86\u5427\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  join:
+  - id: G82_P
+    speaker: 1
+    text: "\u90A3\u500B\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G83_A
+    speaker: 2
+    text: "\u55EF\uFF1F"
+    voice: {fileID: 8300000, guid: c6241a30759eca54f90e445ad55c0b03, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  - id: G84_P
+    speaker: 1
+    text: "\u4F60\u5011\u73FE\u5728\u2026\u2026\u8A0E\u8AD6\u5230\u54EA\u88E1\u4E86\uFF1F"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G85_A
+    speaker: 2
+    text: "\u5594\uFF01\u6211\u5011\u525B\u5F04\u597D\u5C01\u9762\uFF0C\u6B63\u5728\u6392\u7167\u7247\u7684\u9806\u5E8F\u3002"
+    voice: {fileID: 8300000, guid: 3882d9b6af115e64e9577876780f9be6, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking
+  - id: G86_B
+    speaker: 3
+    text: "\u5C0D\u4E86\uFF0C\u4F60\u6628\u5929\u62CD\u7684\u7167\u7247\u6211\u6709\u770B\u5230\uFF01"
+    voice: {fileID: 8300000, guid: b57663785cd89d545aec6e785899c5ad, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G87_B
+    speaker: 3
+    text: "\u8D70\u5ECA\u90A3\u5F35\u8DDF\u5C55\u9593\u88E1\u9762\u7684\u90A3\u5F35\uFF0C\u4F60\u89BA\u5F97\u54EA\u500B\u5148\u653E\u6BD4\u8F03\u597D\uFF1F"
+    voice: {fileID: 8300000, guid: 448b9f7677d96cb40b5be653f8b59c08, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: thinking
+  - id: G88_P
+    speaker: 1
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G89_P
+    speaker: 1
+    text: "\u8D70\u5ECA\u90A3\u5F35\u5427\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G90_P
+    speaker: 1
+    text: "\u5F9E\u8D70\u5ECA\u9032\u53BB\uFF0C\u518D\u770B\u5230\u88E1\u9762\u7684\u4F5C\u54C1\u2026\u2026\u611F\u89BA\u6BD4\u8F03\u50CF\u771F\u7684\u8D70\u9032\u5C55\u89BD\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G91_A
+    speaker: 2
+    text: "\u5594\u5594\uFF01\u9019\u6A23\u597D\u50CF\u4E0D\u932F\u8036\u3002"
+    voice: {fileID: 8300000, guid: 04111ac5fb45c374cbb572db91a38fe8, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: apporved
+  - id: G92_B
+    speaker: 3
+    text: "\u90A3\u9019\u500B\u90E8\u5206\uFF0C\u4F60\u8981\u4E0D\u8981\u4F86\u4ECB\u7D39\uFF1F"
+    voice: {fileID: 8300000, guid: c53a66be80b6559449496579e8c76774, type: 3}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: talking2
+  - id: G93_P
+    speaker: 1
+    text: "\u2026\u2026"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 
+  - id: G94_P
+    speaker: 1
+    text: "\u597D\u554A\u3002"
+    voice: {fileID: 0}
+    fragment: 
+    windows: []
+    seconds: 0
+    trigger: 

@@ -97,9 +97,12 @@ public class NPCBehaviorController : MonoBehaviour
         }
     }
 
+    // 遠處的組員輪流交談時，環境字幕不會開啟一般對話框。
+    internal bool SpeakingInBackground { get; set; }
+
     void Update()
     {
-        if (isThisNpcTalking && (Time.unscaledTime - talkingStartTime > 0.1f) && !DialogueManager.IsDialogueOpen)
+        if (!SpeakingInBackground && isThisNpcTalking && (Time.unscaledTime - talkingStartTime > 0.1f) && !DialogueManager.IsDialogueOpen)
         {
             StopTalking();
         }

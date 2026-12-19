@@ -284,8 +284,9 @@ public class PerceptualAudioManager : MonoBehaviour
             case 6:
                 targetProfile = AudioPerceptionProfile.Shrooms;
                 break;
-            case 9:
-                targetProfile = AudioPerceptionProfile.Paranoid;
+            case VisualEffectManager.GroupDefectId:
+                // 小組情境使用正常人聲，心跳與環境對話由獨立音軌控制。
+                targetProfile = AudioPerceptionProfile.Normal;
                 break;
             default:
                 targetProfile = AudioPerceptionProfile.Normal;
@@ -513,6 +514,8 @@ public class PerceptualAudioManager : MonoBehaviour
         if (voiceSource != null) voiceSource.Stop();
     }
 
+    internal float GroupTension { get; set; }
+
     void Update()
     {
         if (ambientSource != null && ambientMusicClip != null && !ambientSource.isPlaying)
@@ -638,7 +641,7 @@ public class PerceptualAudioManager : MonoBehaviour
         if (ambientSource != null)
         {
             ambientSource.pitch = currentAmbientPitch;
-            ambientSource.volume = ambientBaseVolume * currentAmbientVolMultiplier * currentDuckingFactor;
+            ambientSource.volume = ambientBaseVolume * currentAmbientVolMultiplier * currentDuckingFactor * (1f - .28f * GroupTension);
         }
         if (ambientLowPass != null) ambientLowPass.cutoffFrequency = currentCutoff;
         if (ambientEcho != null) ambientEcho.wetMix = currentEchoWet;
