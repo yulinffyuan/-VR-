@@ -122,7 +122,8 @@ public class ChatGPTWanderAvoidance : MonoBehaviour
 
         // Slow down as nearby collider bounds enter the personal-space radius.
         float caution = Mathf.InverseLerp(detectionRadius, keepAwayDistance, nearestDistance);
-        agent.speed = Mathf.Lerp(normalSpeed, cautiousSpeed, caution);
+        var perception = CannabisPerceptionController.Active;
+        agent.speed = Mathf.Lerp(normalSpeed, cautiousSpeed, caution) * (perception ? perception.MotionRate : 1f);
         agent.stoppingDistance = originalStoppingDistance;
 
         UpdateDialogueAndAnimation();

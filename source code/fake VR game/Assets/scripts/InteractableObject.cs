@@ -5,7 +5,7 @@ using UnityEngine.Events;
 [System.Serializable]
 public class DefectPromptOverride
 {
-    [Tooltip("對應 SelectedDefect 編號 (1:色盲, 2:近視, 3:偏頭痛, 4:K他命, 5:遠視, 6:致幻蘑菇, 7:ReversePhi, 8:黃斑部病變)")]
+    [Tooltip("對應 SelectedDefect 編號 (1:色盲, 2:近視, 3:偏頭痛, 4:大麻, 5:遠視, 6:致幻蘑菇, 7:ReversePhi, 8:黃斑部病變)")]
     public int defectId;
     public string customPrompt;
 }

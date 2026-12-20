@@ -40,6 +40,10 @@ public class DialogueLine
 
     [Tooltip("選填：此句開始時額外觸發的單次動作 Trigger 名稱（例如 Wave、Nod）")]
     public string animTrigger = "";
+
+    [Tooltip("大麻模式專用。此句後由上一位說話者無聲回應，留空不插入。")]
+    public string silentReaction;
+    [NonSerialized] public float autoAdvanceSeconds;
 }
 
 public class DialogueManager : MonoBehaviour
@@ -94,6 +98,7 @@ public class DialogueManager : MonoBehaviour
     private readonly Queue<DialogueLine> lineQueue = new Queue<DialogueLine>();
     private DialogueCardView card;
     private int lineCount;
+    private float autoRemaining;
     private Action onDialogueCompleteCallback;
     private Action<DialogueLine> onLineStartedCallback;
     private Coroutine typingCoroutine;
@@ -209,6 +214,11 @@ public class DialogueManager : MonoBehaviour
         if (!isOpen || Time.timeScale == 0f) return;
         if (Time.unscaledTime - dialogueOpenedTime < openInputCooldownSeconds) return;
 
+        if (!isTyping && autoRemaining > 0 && (autoRemaining -= Time.deltaTime) <= 0)
+        {
+            AdvanceDialogue();
+            return;
+        }
         UpdateContinueHintVisual();
         HandleAdvanceInput();
     }
@@ -301,8 +311,19 @@ public class DialogueManager : MonoBehaviour
             if (lines[i] == null) continue;
             bool hasNormalText = !string.IsNullOrWhiteSpace(lines[i].content);
             bool hasParanoidText = isParanoidMode && !string.IsNullOrWhiteSpace(lines[i].paranoidContent);
-            if (hasNormalText || hasParanoidText)
-                lineQueue.Enqueue(lines[i]);
+            if (!hasNormalText && !hasParanoidText) continue;
+            lineQueue.Enqueue(lines[i]);
+            if (i > 0 && lines[i-1] != null && !string.IsNullOrWhiteSpace(lines[i].silentReaction)
+                && PlayerPrefs.GetInt("SelectedDefect", 0) == VisualEffectManager.CannabisDefectId)
+            {
+                lineQueue.Enqueue(new DialogueLine
+                {
+                    speakerName = lines[i-1].speakerName,
+                    content = lines[i].silentReaction,
+                    animTrigger = "thinking",
+                    autoAdvanceSeconds = 1.2f
+                });
+            }
         }
 
         if (lineQueue.Count == 0)
@@ -372,6 +393,7 @@ public class DialogueManager : MonoBehaviour
 
         ClearNameOverlay();
         DialogueLine line = lineQueue.Dequeue();
+        autoRemaining = line.autoAdvanceSeconds;
 
         bool isParanoidMode = IsParanoidActive();
         currentFullText = (isParanoidMode && !string.IsNullOrWhiteSpace(line.paranoidContent))
@@ -386,6 +408,7 @@ public class DialogueManager : MonoBehaviour
         if (PerceptualAudioManager.Instance != null)
         {
             PerceptualAudioManager.Instance.PlayNpcVoice(line.voiceClip);
+            PerceptualAudioManager.Instance.PrepareUpcomingVoices(lineQueue);
         }
 
         DialogueFacePlayerMode resolvedFaceMode = (line.facePlayerMode != DialogueFacePlayerMode.FollowNPCSetting)

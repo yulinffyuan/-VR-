@@ -8,6 +8,7 @@ public class VisualEffectManager : MonoBehaviour
     public static bool IsParanoidGlobalActive { get; private set; } = false;
     public static bool IsPsychosisGlobalActive { get; private set; } = false;
 
+    public const int CannabisDefectId = 4;
     public const int GroupDefectId = 9;
     internal ParanoidHeartbeatController GroupHeartbeat { get; set; }
     public const int PsychosisDefectId = 10;
@@ -16,12 +17,14 @@ public class VisualEffectManager : MonoBehaviour
     public Volume colorBlindVolume;
     public Volume myopiaVolume;
     public Volume migraineVolume;
-    public Volume ketamineVolume;
     public Volume hyperopiaVolume;
     public Volume shroomsVolume;
     public Volume macularVolume;
     [Tooltip("被害妄想症 Volume（請掛載 Vignette 四周變暗 + Color Adjustments 飽和度降低）")]
     public Volume paranoidVolume;
+
+    [Header("大麻模式")]
+    [SerializeField] private CannabisPerceptionController cannabis;
 
     [Header("思覺失調模式")]
     [SerializeField] private LostUsbTaskController lostUsbTask;
@@ -50,19 +53,8 @@ public class VisualEffectManager : MonoBehaviour
     [Min(0.5f)]
     public float hyperopiaFarDistance = 14.0f;
 
-    [Header("K他命解離參數")]
+    [Header("基準視角")]
     public float baseFOV = 60f;
-    public float maxFovShift = 25f;
-    public float ketamineFovSpeed = 0.5f;
-    public float floatAmplitude = 0.25f;
-    public float floatSpeed = 1.2f;
-
-    [Space(6)]
-    public bool enableKetamineAfterimage = true;
-    [Range(0f, 1f)]
-    public float ketamineAfterimageIntensity = 0.78f;
-    [Range(0f, 1.5f)]
-    public float ketamineAfterimageChromatic = 0.2f;
 
     [Header("致幻蘑菇奇幻參數")]
     public float shroomHueSpeed = 0.5f;
@@ -90,7 +82,7 @@ public class VisualEffectManager : MonoBehaviour
     private bool isColorBlindActive = false;
     private bool isMyopiaActive = false;
     private bool isMigraineActive = false;
-    private bool isKetamineActive = false;
+    private bool isCannabisActive = false;
     private bool isHyperopiaActive = false;
     private bool isShroomsActive = false;
     private bool isAkinetopsiaActive = false;
@@ -100,7 +92,6 @@ public class VisualEffectManager : MonoBehaviour
     private bool psychosisComponentsActive;
     private bool psychosisComponentsInitialized;
 
-    private float ketamineWeight = 0f;
     private float hyperopiaWeight = 0f;
     private float akinetopsiaWeight = 0f;
     private float macularWeight = 0f;
@@ -123,7 +114,6 @@ public class VisualEffectManager : MonoBehaviour
         if (colorBlindVolume != null) colorBlindVolume.weight = 0f;
         if (myopiaVolume != null) myopiaVolume.weight = 0f;
         if (migraineVolume != null) migraineVolume.weight = 0f;
-        if (ketamineVolume != null) ketamineVolume.weight = 0f;
         hyperopiaWeight = 0f;
         if (hyperopiaVolume != null) hyperopiaVolume.weight = 0f;
         if (macularVolume != null) macularVolume.weight = 0f;
@@ -167,7 +157,7 @@ public class VisualEffectManager : MonoBehaviour
                 isMigraineActive = true;
                 if (migraineMaskObject != null) migraineMaskObject.SetActive(true);
                 break;
-            case 4: isKetamineActive = true; break;
+            case CannabisDefectId: isCannabisActive = true; break;
             case 5: isHyperopiaActive = true; break;
             case 6: isShroomsActive = true; break;
             case 7: isAkinetopsiaActive = true; break;
@@ -188,10 +178,12 @@ public class VisualEffectManager : MonoBehaviour
         }
 
         ApplyPsychosisModeState(isPsychosisActive);
+        if (cannabis && cannabis.enabled != isCannabisActive) cannabis.enabled = isCannabisActive;
     }
 
     void OnDisable()
     {
+        if (cannabis) cannabis.enabled = false;
         RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
         hyperopiaWeight = 0f;
         IsParanoidGlobalActive = false;
@@ -217,6 +209,7 @@ public class VisualEffectManager : MonoBehaviour
         IsParanoidGlobalActive = isParanoidActive;
         IsPsychosisGlobalActive = isPsychosisActive;
         ApplyPsychosisModeState(isPsychosisActive);
+        if (cannabis && cannabis.enabled != isCannabisActive) cannabis.enabled = isCannabisActive;
 
         UpdateVolumeWeight(colorBlindVolume, isColorBlindActive);
         UpdateVolumeWeight(myopiaVolume, isMyopiaActive);
@@ -233,7 +226,7 @@ public class VisualEffectManager : MonoBehaviour
                 PerceptualAudioManager.Instance.SetDefectId(9);
             else if (isPsychosisActive)
                 PerceptualAudioManager.Instance.SetDefectId(PsychosisDefectId);
-            else if (isKetamineActive)
+            else if (isCannabisActive)
                 PerceptualAudioManager.Instance.SetDefectId(4);
             else if (isShroomsActive)
                 PerceptualAudioManager.Instance.SetDefectId(6);
@@ -258,27 +251,7 @@ public class VisualEffectManager : MonoBehaviour
         float currentTargetFOV = baseFOV;
         Vector3 currentLocalPos = Vector3.zero;
 
-        float targetKWeight = isKetamineActive ? 1.0f : 0.0f;
-        ketamineWeight = Mathf.MoveTowards(ketamineWeight, targetKWeight, transitionSpeed * Time.deltaTime);
-        if (ketamineVolume != null)
-            ketamineVolume.weight = ketamineWeight;
-
-        if (ketamineWeight > 0.01f)
-        {
-            currentTargetFOV += Mathf.Sin(Time.time * ketamineFovSpeed) * maxFovShift * ketamineWeight;
-
-            float floatY = Mathf.Sin(Time.time * floatSpeed) * floatAmplitude * ketamineWeight;
-            float floatX = Mathf.Cos(Time.time * floatSpeed * 0.7f) * (floatAmplitude * 0.6f) * ketamineWeight;
-            currentLocalPos = new Vector3(floatX, floatY, 0f);
-
-            if (enableKetamineAfterimage && !isShroomsActive)
-            {
-                VisualAfterimageRenderFeature.isGlobalActive = true;
-                VisualAfterimageRenderFeature.trailIntensity = ketamineAfterimageIntensity * ketamineWeight;
-                VisualAfterimageRenderFeature.chromaticTrail = ketamineAfterimageChromatic;
-            }
-        }
-        else if (!isShroomsActive)
+        if (!isShroomsActive)
         {
             VisualAfterimageRenderFeature.isGlobalActive = false;
             VisualAfterimageRenderFeature.trailIntensity = 0f;
@@ -310,7 +283,7 @@ public class VisualEffectManager : MonoBehaviour
             if (Keyboard.current.cKey.wasPressedThisFrame) ToggleColorBlind();
             if (Keyboard.current.mKey.wasPressedThisFrame) ToggleMyopia();
             if (Keyboard.current.vKey.wasPressedThisFrame) ToggleMigraineAura();
-            if (Keyboard.current.kKey.wasPressedThisFrame) ToggleKetamine();
+            if (Keyboard.current.kKey.wasPressedThisFrame) ToggleCannabis();
             if (Keyboard.current.hKey.wasPressedThisFrame) ToggleHyperopia();
             if (Keyboard.current.sKey.wasPressedThisFrame) ToggleShrooms();
             if (Keyboard.current.pKey.wasPressedThisFrame) ToggleAkinetopsia();
@@ -454,7 +427,7 @@ public class VisualEffectManager : MonoBehaviour
     public void ToggleColorBlind() => isColorBlindActive = !isColorBlindActive;
     public void ToggleMyopia() => isMyopiaActive = !isMyopiaActive;
     public void ToggleHyperopia() => isHyperopiaActive = !isHyperopiaActive;
-    public void ToggleKetamine() => isKetamineActive = !isKetamineActive;
+    public void ToggleCannabis() => isCannabisActive = !isCannabisActive;
     public void ToggleShrooms() => isShroomsActive = !isShroomsActive;
     public void ToggleAkinetopsia() => isAkinetopsiaActive = !isAkinetopsiaActive;
     public void ToggleMacularDegeneration() => isMacularActive = !isMacularActive;
@@ -472,7 +445,8 @@ public class VisualEffectManager : MonoBehaviour
         isColorBlindActive = false;
         isMyopiaActive = false;
         isMigraineActive = false;
-        isKetamineActive = false;
+        isCannabisActive = false;
+        if (cannabis) cannabis.enabled = false;
         isHyperopiaActive = false;
         isShroomsActive = false;
         isAkinetopsiaActive = false;
@@ -482,7 +456,6 @@ public class VisualEffectManager : MonoBehaviour
         IsParanoidGlobalActive = false;
         IsPsychosisGlobalActive = false;
         ApplyPsychosisModeState(false);
-        ketamineWeight = 0f;
         hyperopiaWeight = 0f;
         if (hyperopiaVolume != null) hyperopiaVolume.weight = 0f;
         akinetopsiaWeight = 0f;

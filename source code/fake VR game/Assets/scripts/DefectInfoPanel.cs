@@ -21,6 +21,8 @@ public class DefectMediaItem
     public DefectMediaType type = DefectMediaType.Image;
     public Sprite image;
     public VideoClip video;
+    [Tooltip("選填（WebGL 專用覆蓋）：StreamingAssets 內的相對路徑（如 Videos/demo.mp4）或完整網址；留空時會自動對應上方 Video 檔")]
+    public string webGLVideoUrl;
     [Tooltip("選填：顯示在此圖片或影片下方的簡短圖說")]
     public string caption;
 }
@@ -63,7 +65,27 @@ public class DefectInfoPanel : MonoBehaviour
         public TextMeshProUGUI captionText;
         public TextMeshProUGUI zoomBadgeText;
         public MediaSlotClickHandler clickHandler;
+        public int playbackGeneration;
+        public bool mutedByAutoplayPolicy;
+        public Coroutine autoplayWatchdog;
     }
+
+    [System.Serializable]
+    private class WebGLVideoManifestEntry
+    {
+        public string clipName;
+        public string assetPath;
+        public string relativePath;
+    }
+
+    [System.Serializable]
+    private class WebGLVideoManifest
+    {
+        public List<WebGLVideoManifestEntry> entries = new List<WebGLVideoManifestEntry>();
+    }
+
+    private static Dictionary<string, string> webGLVideoMap;
+    private static bool hasBrowserUserGesture;
 
     private sealed class MediaSlotClickHandler : MonoBehaviour, IPointerClickHandler
     {
@@ -213,6 +235,8 @@ public class DefectInfoPanel : MonoBehaviour
 
     void Update()
     {
+        TrackBrowserUserGesture();
+
         // 放大檢視燈箱開啟中（或本幀剛關閉）時，暫停底層浮窗的 Esc 關閉與捲動操作
         if (mediaLightbox != null && (mediaLightbox.IsOpen || mediaLightbox.LastClosedFrame == Time.frameCount))
             return;
@@ -388,52 +412,258 @@ public class DefectInfoPanel : MonoBehaviour
     {
         for (int i = 0; i < mediaPool.Count; i++)
         {
-            if (mediaPool[i].videoPlayer != null && mediaPool[i].videoPlayer.isPlaying)
-                mediaPool[i].videoPlayer.Stop();
-            if (mediaPool[i].audioSource != null && mediaPool[i].audioSource.isPlaying)
-                mediaPool[i].audioSource.Stop();
+            MediaSlotInstance slot = mediaPool[i];
+            slot.playbackGeneration++;
+            slot.mutedByAutoplayPolicy = false;
+            if (slot.autoplayWatchdog != null)
+            {
+                StopCoroutine(slot.autoplayWatchdog);
+                slot.autoplayWatchdog = null;
+            }
+            if (slot.videoPlayer != null && (slot.videoPlayer.isPlaying || slot.videoPlayer.isPrepared))
+                slot.videoPlayer.Stop();
+            if (slot.audioSource != null && slot.audioSource.isPlaying)
+                slot.audioSource.Stop();
         }
     }
 
-    private void ConfigureAndPlayVideo(MediaSlotInstance slot, VideoClip clip)
+    private static void ClearRenderTexture(RenderTexture rt)
+    {
+        if (rt == null) return;
+        RenderTexture prev = RenderTexture.active;
+        RenderTexture.active = rt;
+        GL.Clear(true, true, Color.black);
+        RenderTexture.active = prev;
+    }
+
+    private static void EnsureWebGLVideoMapLoaded()
+    {
+        if (webGLVideoMap != null) return;
+        webGLVideoMap = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+
+        TextAsset manifestAsset = Resources.Load<TextAsset>("WebGLVideoManifest");
+        if (manifestAsset == null || string.IsNullOrWhiteSpace(manifestAsset.text)) return;
+
+        WebGLVideoManifest manifest = JsonUtility.FromJson<WebGLVideoManifest>(manifestAsset.text);
+        if (manifest == null || manifest.entries == null) return;
+
+        for (int i = 0; i < manifest.entries.Count; i++)
+        {
+            var entry = manifest.entries[i];
+            if (entry != null && !string.IsNullOrWhiteSpace(entry.clipName) && !string.IsNullOrWhiteSpace(entry.relativePath))
+            {
+                webGLVideoMap[entry.clipName] = entry.relativePath;
+            }
+        }
+    }
+
+    private static string CombineStreamingAssetsUrl(string relativePath)
+    {
+        string normalized = relativePath.Replace('\\', '/').TrimStart('/');
+        string[] segments = normalized.Split('/');
+        for (int i = 0; i < segments.Length; i++)
+            segments[i] = System.Uri.EscapeDataString(segments[i]);
+
+        string encodedRelative = string.Join("/", segments);
+        string baseUrl = Application.streamingAssetsPath.Replace('\\', '/').TrimEnd('/');
+        return $"{baseUrl}/{encodedRelative}";
+    }
+
+    private static string ResolveWebGLVideoUrl(DefectMediaItem item)
+    {
+        if (item == null) return null;
+
+        if (!string.IsNullOrWhiteSpace(item.webGLVideoUrl))
+        {
+            string raw = item.webGLVideoUrl.Trim();
+            if (raw.StartsWith("http://", System.StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith("https://", System.StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith("blob:", System.StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith("data:", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return raw;
+            }
+            return CombineStreamingAssetsUrl(raw);
+        }
+
+        if (item.video == null) return null;
+
+        EnsureWebGLVideoMapLoaded();
+        if (webGLVideoMap != null && webGLVideoMap.TryGetValue(item.video.name, out string mappedRelative))
+        {
+            return CombineStreamingAssetsUrl(mappedRelative);
+        }
+
+        return CombineStreamingAssetsUrl($"Videos/{item.video.name}.mp4");
+    }
+
+    private void TrackBrowserUserGesture()
+    {
+        bool pressed =
+            (Mouse.current != null && (Mouse.current.leftButton.wasPressedThisFrame || Mouse.current.rightButton.wasPressedThisFrame)) ||
+            (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame) ||
+            (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) ||
+            (Gamepad.current != null && (Gamepad.current.buttonSouth.wasPressedThisFrame || Gamepad.current.buttonNorth.wasPressedThisFrame || Gamepad.current.buttonEast.wasPressedThisFrame || Gamepad.current.buttonWest.wasPressedThisFrame));
+
+        if (!pressed) return;
+
+        hasBrowserUserGesture = true;
+        TryUnmuteAutoplayMutedVideos();
+    }
+
+    private void TryUnmuteAutoplayMutedVideos()
+    {
+        float vol = Mathf.Clamp01(videoVolume);
+        for (int i = 0; i < mediaPool.Count; i++)
+        {
+            MediaSlotInstance slot = mediaPool[i];
+            if (!slot.mutedByAutoplayPolicy || slot.videoPlayer == null || !slot.rootObj.activeInHierarchy)
+                continue;
+
+            slot.mutedByAutoplayPolicy = false;
+            if (slot.videoPlayer.audioOutputMode == VideoAudioOutputMode.Direct && slot.videoPlayer.isPrepared)
+            {
+                slot.videoPlayer.SetDirectAudioMute(0, false);
+                slot.videoPlayer.SetDirectAudioVolume(0, vol);
+            }
+        }
+    }
+
+    private void OnSlotVideoPrepared(MediaSlotInstance slot, VideoPlayer vp)
+    {
+        if (slot == null || vp == null || !slot.rootObj.activeInHierarchy) return;
+
+        if (vp.width > 0 && vp.height > 0 && slot.videoFitter != null)
+        {
+            slot.videoFitter.aspectRatio = Mathf.Max(0.2f, (float)vp.width / vp.height);
+        }
+
+        if (slot.videoView != null && slot.renderTexture != null)
+            slot.videoView.texture = slot.renderTexture;
+
+        if (vp.audioOutputMode == VideoAudioOutputMode.Direct)
+        {
+            vp.SetDirectAudioMute(0, slot.mutedByAutoplayPolicy);
+            vp.SetDirectAudioVolume(0, Mathf.Clamp01(videoVolume));
+        }
+
+        vp.Play();
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (!slot.mutedByAutoplayPolicy)
+        {
+            if (slot.autoplayWatchdog != null)
+                StopCoroutine(slot.autoplayWatchdog);
+            slot.autoplayWatchdog = StartCoroutine(WebGLAutoplayFallback(slot, slot.playbackGeneration));
+        }
+#endif
+    }
+
+    private void OnSlotVideoError(MediaSlotInstance slot, VideoPlayer vp, string message)
+    {
+        Debug.LogWarning($"[DefectInfoPanel] 影片載入或播放失敗 ({vp?.url}): {message}");
+    }
+
+    private IEnumerator WebGLAutoplayFallback(MediaSlotInstance slot, int generation)
+    {
+        yield return new WaitForSecondsRealtime(0.55f);
+
+        if (slot == null || slot.playbackGeneration != generation || !slot.rootObj.activeInHierarchy || slot.videoPlayer == null)
+            yield break;
+
+        VideoPlayer vp = slot.videoPlayer;
+        if (!vp.isPlaying || (vp.frame <= 0 && vp.time <= 0.01))
+        {
+            // 瀏覽器擋下未互動前的有聲自動播放時，自動改以靜音啟動讓畫面正常顯示，並在下次點擊時恢復聲音
+            slot.mutedByAutoplayPolicy = true;
+            vp.SetDirectAudioMute(0, true);
+            vp.Play();
+        }
+        slot.autoplayWatchdog = null;
+    }
+
+    private void ConfigureAndPlayVideo(MediaSlotInstance slot, DefectMediaItem item)
     {
         VideoPlayer vp = slot.videoPlayer;
+        slot.playbackGeneration++;
+        slot.mutedByAutoplayPolicy = false;
+        if (slot.autoplayWatchdog != null)
+        {
+            StopCoroutine(slot.autoplayWatchdog);
+            slot.autoplayWatchdog = null;
+        }
+
         vp.Stop();
         if (slot.audioSource != null)
             slot.audioSource.Stop();
 
-        vp.source = VideoSource.VideoClip;
+        ClearRenderTexture(slot.renderTexture);
         vp.targetTexture = slot.renderTexture;
         slot.videoView.texture = slot.renderTexture;
-        vp.clip = clip;
 
         float vol = Mathf.Clamp01(videoVolume);
-        bool hasAudio = clip != null && clip.audioTrackCount > 0;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
-        vp.audioOutputMode = hasAudio ? VideoAudioOutputMode.Direct : VideoAudioOutputMode.None;
-        if (hasAudio)
+        string webUrl = ResolveWebGLVideoUrl(item);
+        if (string.IsNullOrEmpty(webUrl))
         {
-            vp.EnableAudioTrack(0, true);
-            vp.SetDirectAudioMute(0, false);
-            vp.SetDirectAudioVolume(0, vol);
+            Debug.LogWarning("[DefectInfoPanel] WebGL 找不到對應的 StreamingAssets 影片網址，請確認已執行 Tools/Sync WebGL Videos 或重新建置 WebGL。");
+            return;
         }
+
+        vp.clip = null;
+        vp.source = VideoSource.Url;
+        vp.url = webUrl;
+        vp.audioOutputMode = VideoAudioOutputMode.Direct;
+        vp.controlledAudioTrackCount = 1;
+        vp.EnableAudioTrack(0, true);
+
+        bool startMuted = !hasBrowserUserGesture;
+        slot.mutedByAutoplayPolicy = startMuted;
+        vp.Prepare();
 #else
-        if (hasAudio && slot.audioSource != null)
+        if (item.video != null)
         {
-            vp.audioOutputMode = VideoAudioOutputMode.AudioSource;
-            vp.EnableAudioTrack(0, true);
-            vp.SetTargetAudioSource(0, slot.audioSource);
-            slot.audioSource.mute = false;
-            slot.audioSource.volume = vol;
+            vp.source = VideoSource.VideoClip;
+            vp.clip = item.video;
+
+            bool hasAudio = item.video.audioTrackCount > 0;
+            if (hasAudio && slot.audioSource != null)
+            {
+                vp.audioOutputMode = VideoAudioOutputMode.AudioSource;
+                vp.EnableAudioTrack(0, true);
+                vp.SetTargetAudioSource(0, slot.audioSource);
+                slot.audioSource.mute = false;
+                slot.audioSource.volume = vol;
+            }
+            else
+            {
+                vp.audioOutputMode = VideoAudioOutputMode.None;
+            }
+
+            vp.Play();
         }
-        else
+        else if (!string.IsNullOrWhiteSpace(item.webGLVideoUrl))
         {
-            vp.audioOutputMode = VideoAudioOutputMode.None;
+            vp.clip = null;
+            vp.source = VideoSource.Url;
+            vp.url = ResolveWebGLVideoUrl(item);
+            if (slot.audioSource != null)
+            {
+                vp.audioOutputMode = VideoAudioOutputMode.AudioSource;
+                vp.controlledAudioTrackCount = 1;
+                vp.EnableAudioTrack(0, true);
+                vp.SetTargetAudioSource(0, slot.audioSource);
+                slot.audioSource.mute = false;
+                slot.audioSource.volume = vol;
+            }
+            else
+            {
+                vp.audioOutputMode = VideoAudioOutputMode.Direct;
+            }
+            vp.Prepare();
         }
 #endif
-
-        vp.Play();
     }
 
     private void OpenMediaLightbox(int mediaIndex)
@@ -562,7 +792,7 @@ public class DefectInfoPanel : MonoBehaviour
             for (int i = 0; i < data.mediaItems.Count; i++)
             {
                 var item = data.mediaItems[i];
-                if (item != null && (item.image != null || item.video != null))
+                if (item != null && (item.image != null || item.video != null || !string.IsNullOrWhiteSpace(item.webGLVideoUrl)))
                     validItems.Add(item);
             }
         }
@@ -588,8 +818,9 @@ public class DefectInfoPanel : MonoBehaviour
             slot.rootObj.SetActive(true);
             slot.rootObj.transform.SetSiblingIndex(i);
 
-            bool useVideo = (item.type == DefectMediaType.Video && item.video != null)
-                            || (item.video != null && item.image == null);
+            bool hasVideoSource = item.video != null || !string.IsNullOrWhiteSpace(item.webGLVideoUrl);
+            bool useVideo = (item.type == DefectMediaType.Video && hasVideoSource)
+                            || (hasVideoSource && item.image == null);
 
             float aspect = 16f / 9f;
 
@@ -598,8 +829,8 @@ public class DefectInfoPanel : MonoBehaviour
                 slot.imageView.gameObject.SetActive(false);
                 slot.videoView.gameObject.SetActive(true);
 
-                int vidW = item.video.width > 0 ? (int)item.video.width : 1280;
-                int vidH = item.video.height > 0 ? (int)item.video.height : 720;
+                int vidW = (item.video != null && item.video.width > 0) ? (int)item.video.width : 1280;
+                int vidH = (item.video != null && item.video.height > 0) ? (int)item.video.height : 720;
                 aspect = Mathf.Max(0.2f, (float)vidW / vidH);
 
                 if (slot.renderTexture == null || slot.renderTexture.width != vidW || slot.renderTexture.height != vidH)
@@ -609,12 +840,12 @@ public class DefectInfoPanel : MonoBehaviour
                         slot.renderTexture.Release();
                         Destroy(slot.renderTexture);
                     }
-                    slot.renderTexture = new RenderTexture(vidW, vidH, 0);
+                    slot.renderTexture = new RenderTexture(vidW, vidH, 0, RenderTextureFormat.ARGB32);
                     slot.renderTexture.Create();
                 }
 
                 slot.videoFitter.aspectRatio = aspect;
-                ConfigureAndPlayVideo(slot, item.video);
+                ConfigureAndPlayVideo(slot, item);
             }
             else
             {
@@ -774,6 +1005,8 @@ public class DefectInfoPanel : MonoBehaviour
         VideoPlayer vp = vidObj.GetComponent<VideoPlayer>();
         vp.playOnAwake = false;
         vp.isLooping = true;
+        vp.skipOnDrop = true;
+        vp.waitForFirstFrame = false;
         vp.source = VideoSource.VideoClip;
         vp.renderMode = VideoRenderMode.RenderTexture;
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -818,6 +1051,9 @@ public class DefectInfoPanel : MonoBehaviour
             zoomBadgeText = badgeTmp,
             clickHandler = frameClick
         };
+
+        vp.prepareCompleted += preparedVp => OnSlotVideoPrepared(instance, preparedVp);
+        vp.errorReceived += (errorVp, msg) => OnSlotVideoError(instance, errorVp, msg);
 
         mediaPool.Add(instance);
         return instance;

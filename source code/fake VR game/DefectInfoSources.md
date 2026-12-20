@@ -28,11 +28,12 @@
 
 **展間觀察**　此模式選取帶有視覺先兆的情境，用閃爍遮罩干擾玩家辨認櫃檯。遮罩的形狀、頻率和持續時間是遊戲設定。浮窗提醒玩家若感到不適，立即停止體驗。
 
-## 4　K 他命（愷他命）
+## 4　大麻（Cannabis）
 
-[衛福部食藥署的愷他命資料](https://www.fda.gov.tw/tc/siteListContent.aspx?id=29099&sid=10719) 說明麻醉用途和解離作用。[加拿大衛生部的 Ketamine 說明](https://www.canada.ca/en/health-canada/services/substance-use/controlled-illegal-drugs/ketamine.html) 描述有些人會感到心智與身體分離。
-
-**展間觀察**　以門框當作固定參照，觀察視角漂移與景物大小的變化。這些視覺效果是為了表達身體與空間的陌生感，個人的解離經驗可能不同。
+- [衛生福利部](https://www.mohw.gov.tw/cp-4632-53091-1.html) 說明臺灣對大麻及四氫大麻酚（THC）的第二級毒品及管制藥品分級。
+- [衛福部食品藥物管理署](https://www.fda.gov.tw/TC/siteListContent.aspx?id=29296&sid=10750) 說明大麻成分與健康風險。
+- [加拿大衛生部](https://www.canada.ca/en/health-canada/services/drugs-medication/cannabis/health-effects/effects.html) 說明注意力、記憶、反應、感官與個人差異。
+- [知覺變化的個案報告](https://pmc.ncbi.nlm.nih.gov/articles/PMC5908416/) 僅作為個別經驗的參考。展演中的失焦、變形、動作減速和笑聲均為戲劇化設計，無法據此推論發生率或預測特定人的反應。
 
 ## 5　遠視
 

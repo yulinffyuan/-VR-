@@ -9,7 +9,7 @@ public class PerceptualAudioManager : MonoBehaviour
     {
         Normal = 0,
         Migraine = 3,
-        Ketamine = 4,
+        Cannabis = 4,
         Shrooms = 6,
         Paranoid = 9
     }
@@ -88,21 +88,16 @@ public class PerceptualAudioManager : MonoBehaviour
     [Header("6. 聽覺扭曲參數微調")]
     public float audioTransitionSpeed = 2.2f;
 
-    [Header("K他命解離音效參數")]
-    public float ketamineFootstepPitch = 0.72f;
-    public float ketamineAmbientPitch = 0.76f;
-    public float ketamineVoicePitch = 0.78f;
-    public float ketamineLowPassCutoff = 650f;
-    public float ketamineEchoDelayMs = 260f;
-    [Range(0f, 0.8f)]
-    public float ketamineEchoDecay = 0.42f;
-
     [Header("致幻蘑菇音效參數")]
     public float shroomPitchWaveSpeed = 1.3f;
     public float shroomPitchSwing = 0.22f;
     public float shroomFilterWaveSpeed = 0.8f;
 
     // 內部執行元件
+    private CannabisAudioLayers airLayers;
+    private float walkedMetres, sinceGrounded, sinceMotion;
+    private const float StepGrace = .12f;
+    private bool trackingWalk;
     private AudioSource footstepSource;
     private AudioLowPassFilter footstepLowPass;
     private AudioEchoFilter footstepEcho;
@@ -279,7 +274,7 @@ public class PerceptualAudioManager : MonoBehaviour
                 targetProfile = AudioPerceptionProfile.Migraine;
                 break;
             case 4:
-                targetProfile = AudioPerceptionProfile.Ketamine;
+                targetProfile = AudioPerceptionProfile.Cannabis;
                 break;
             case 6:
                 targetProfile = AudioPerceptionProfile.Shrooms;
@@ -491,20 +486,59 @@ public class PerceptualAudioManager : MonoBehaviour
         voiceSource.volume = npcVoiceBaseVolume;
     }
 
+    private CannabisPerceptionController Perception =>
+        targetProfile == AudioPerceptionProfile.Cannabis ? CannabisPerceptionController.Active : null;
+
+    private void RefreshAirLayers()
+    {
+        if (Perception)
+        {
+            if (airLayers == null) airLayers = new CannabisAudioLayers(transform);
+        }
+        else ReleaseAirLayers();
+    }
+
+    private void ReleaseAirLayers()
+    {
+        if (airLayers == null) return;
+        airLayers.Dispose();
+        airLayers = null;
+        walkedMetres = stepCycleTimer = 0;
+        sinceGrounded = sinceMotion = StepGrace;
+        trackingWalk = false;
+        currentAmbientVolMultiplier = currentStepPitch = 1f;
+        if (ambientSource) ambientSource.volume = ambientBaseVolume * currentDuckingFactor;
+        if (voiceSource) voiceSource.volume = npcVoiceBaseVolume;
+    }
+
+    private void OnDisable() => ReleaseAirLayers();
+
+    internal void PrepareUpcomingVoices(System.Collections.Generic.Queue<DialogueLine> lines) =>
+        airLayers?.LookAhead(lines);
+
     public void PlayNpcVoice(AudioClip clip)
     {
         if (voiceSource == null) return;
 
         ClearNameOverlap();
         voiceSource.Stop();
+        RefreshAirLayers();
+        airLayers?.StopVoice();
         if (clip == null) return;
 
         if (targetProfile == AudioPerceptionProfile.Paranoid)
             currentVoicePitch = paranoidVoicePitch;
 
         voiceSource.clip = clip;
-        voiceSource.pitch = currentVoicePitch;
         voiceSource.volume = npcVoiceBaseVolume;
+        if (airLayers != null)
+        {
+            currentVoicePitch = 1f;
+            var sound = Perception.Sound;
+            voiceSource.volume *= sound.voiceLevel;
+            airLayers.BeginVoice(sound, clip, voiceSource.volume);
+        }
+        voiceSource.pitch = currentVoicePitch;
         voiceSource.Play();
     }
 
@@ -512,6 +546,7 @@ public class PerceptualAudioManager : MonoBehaviour
     {
         ClearNameOverlap();
         if (voiceSource != null) voiceSource.Stop();
+        airLayers?.StopVoice();
     }
 
     internal float GroupTension { get; set; }
@@ -529,12 +564,14 @@ public class PerceptualAudioManager : MonoBehaviour
         EvaluateTaskStepWhisperProgression(forceSync: false);
         UpdatePerceptualAudioDSP();
         UpdateNameOverlap();
-        UpdatePlayerFootsteps();
+        if (!Perception) UpdatePlayerFootsteps();
         UpdateParanoidWhispers();
     }
 
     private void UpdatePerceptualAudioDSP()
     {
+        RefreshAirLayers();
+        var perception = Perception;
         float dt = Time.deltaTime;
         float desiredStepPitch = 1.0f;
         float desiredAmbPitch = 1.0f;
@@ -547,22 +584,12 @@ public class PerceptualAudioManager : MonoBehaviour
 
         switch (targetProfile)
         {
-            case AudioPerceptionProfile.Ketamine:
-                desiredStepPitch = ketamineFootstepPitch;
-                desiredAmbPitch = ketamineAmbientPitch;
-                desiredVoicePitch = ketamineVoicePitch;
-                desiredCutoff = ketamineLowPassCutoff;
-                desiredVoiceCutoff = Mathf.Max(950f, ketamineLowPassCutoff * 1.35f);
-                desiredEchoWet = 0.55f;
-                desiredVoiceEchoWet = 0.50f;
-                desiredVolMult = 0.85f;
-
-                footstepEcho.delay = ketamineEchoDelayMs;
-                footstepEcho.decayRatio = ketamineEchoDecay;
-                ambientEcho.delay = ketamineEchoDelayMs * 1.15f;
-                ambientEcho.decayRatio = ketamineEchoDecay;
-                voiceEcho.delay = ketamineEchoDelayMs * 1.1f;
-                voiceEcho.decayRatio = ketamineEchoDecay;
+            case AudioPerceptionProfile.Cannabis:
+                if (perception)
+                {
+                    desiredVolMult = perception.Sound.musicGain;
+                    desiredStepPitch = perception.Sound.stepPitch;
+                }
                 break;
 
             case AudioPerceptionProfile.Shrooms:
@@ -638,10 +665,19 @@ public class PerceptualAudioManager : MonoBehaviour
         float targetDucking = (isNpcSpeaking || isWhispering) ? duckingMusicMultiplier : 1.0f;
         currentDuckingFactor = Mathf.Lerp(currentDuckingFactor, targetDucking, Mathf.Clamp01(6f * dt));
 
+        if (voiceSource != null)
+        {
+            voiceSource.pitch = currentVoicePitch;
+            voiceSource.volume = npcVoiceBaseVolume * (perception ? perception.Sound.voiceLevel : 1f);
+        }
+
         if (ambientSource != null)
         {
             ambientSource.pitch = currentAmbientPitch;
-            ambientSource.volume = ambientBaseVolume * currentAmbientVolMultiplier * currentDuckingFactor * (1f - .28f * GroupTension);
+            float volume = ambientBaseVolume * currentAmbientVolMultiplier * currentDuckingFactor * (1f - .28f * GroupTension);
+            if (airLayers != null)
+                airLayers.Mix(perception.Sound, ambientSource, Mathf.Clamp01(volume * perception.Ambience), voiceSource);
+            else ambientSource.volume = volume;
         }
         if (ambientLowPass != null) ambientLowPass.cutoffFrequency = currentCutoff;
         if (ambientEcho != null) ambientEcho.wetMix = currentEchoWet;
@@ -649,11 +685,6 @@ public class PerceptualAudioManager : MonoBehaviour
         if (footstepLowPass != null) footstepLowPass.cutoffFrequency = currentCutoff;
         if (footstepEcho != null) footstepEcho.wetMix = currentEchoWet * 1.15f;
 
-        if (voiceSource != null)
-        {
-            voiceSource.pitch = currentVoicePitch;
-            voiceSource.volume = npcVoiceBaseVolume;
-        }
         if (voiceLowPass != null) voiceLowPass.cutoffFrequency = currentVoiceCutoff;
         if (voiceEcho != null) voiceEcho.wetMix = currentVoiceEchoWet;
     }
@@ -756,6 +787,47 @@ public class PerceptualAudioManager : MonoBehaviour
         whisperSource.Play();
     }
 
+    private void LateUpdate()
+    {
+        var perception = Perception;
+        if (!perception) return;
+        // 玩家水平與重力分兩次 Move，最後一次的 velocity 可能只有垂直分量。
+        if (!playerTransform) LocatePlayerReference();
+        if (!playerTransform) return;
+        Vector3 pos = playerTransform.position;
+        Vector3 delta = pos - lastPlayerPos;
+        delta.y = 0;
+        lastPlayerPos = pos;
+        float dt = Time.deltaTime;
+        bool blocked = dt <= 0 || PauseMenuManager.IsMenuOpen || DialogueManager.IsDialogueOpen;
+        float metres = delta.magnitude;
+        if (blocked || !trackingWalk || metres > 12f * dt + .05f)
+        {
+            trackingWalk = !blocked;
+            sinceMotion = sinceGrounded = StepGrace;
+            walkedMetres = 0;
+            perception.UpdateStepFocus(false, dt);
+            return;
+        }
+
+        // 很短的幀可能低於 CharacterController.minMoveDistance，跨過地板接縫也會短暫失去接地。
+        // 允許保留部分步距，但只有實際移動才會發聲。
+        sinceGrounded = !cachedCharController || cachedCharController.isGrounded ? 0 : sinceGrounded + dt;
+        bool moved = metres > Mathf.Max(.06f, moveSpeedThreshold) * dt && sinceGrounded < StepGrace;
+        sinceMotion = moved ? 0 : sinceMotion + dt;
+        bool walking = sinceMotion < StepGrace && sinceGrounded < StepGrace;
+        perception.UpdateStepFocus(walking, dt);
+        if (!walking) walkedMetres = 0;
+        if (!moved) return;
+        float stride = Mathf.Max(.1f, perception.Sound.stride);
+        walkedMetres += metres;
+        if (walkedMetres >= stride)
+        {
+            walkedMetres %= stride;
+            PlayOneFootstep();
+        }
+    }
+
     private void UpdatePlayerFootsteps()
     {
         if (Time.timeScale == 0f || DialogueManager.IsDialogueOpen)
@@ -794,8 +866,7 @@ public class PerceptualAudioManager : MonoBehaviour
 
         if (isGrounded && horizontalSpeed >= moveSpeedThreshold)
         {
-            float paceMultiplier = (targetProfile == AudioPerceptionProfile.Ketamine) ? 0.72f : 1.0f;
-            stepCycleTimer += Time.deltaTime * paceMultiplier;
+            stepCycleTimer += Time.deltaTime;
 
             if (stepCycleTimer >= normalStepInterval)
             {
@@ -827,6 +898,18 @@ public class PerceptualAudioManager : MonoBehaviour
 
         float microJitter = Random.Range(-0.04f, 0.04f);
         footstepSource.pitch = Mathf.Clamp(currentStepPitch + microJitter, 0.4f, 2.0f);
-        footstepSource.PlayOneShot(clip, footstepBaseVolume);
+        var perception = Perception;
+        float volume = footstepBaseVolume;
+        if (perception && airLayers != null)
+        {
+            var balanced = airLayers.Step(clip, perception.Sound.stepBalance);
+            if (balanced)
+            {
+                clip = balanced;
+                volume *= Mathf.Lerp(1f, .62f, perception.Sound.stepBalance);
+            }
+            volume = Mathf.Clamp01(volume * perception.StepGain);
+        }
+        footstepSource.PlayOneShot(clip, volume);
     }
 }

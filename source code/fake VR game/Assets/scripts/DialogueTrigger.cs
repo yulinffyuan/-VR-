@@ -13,7 +13,7 @@ public enum DialogueTaskActionType
 [System.Serializable]
 public class DefectDialogueOverride
 {
-    [Tooltip("對應 SelectedDefect 編號 (0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:K他命, 5:遠視, 6:蘑菇, 7:ReversePhi, 8:黃斑部)")]
+    [Tooltip("對應 SelectedDefect 編號 (0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:大麻, 5:遠視, 6:蘑菇, 7:ReversePhi, 8:黃斑部)")]
     public int defectId;
 
     [Header("1. 任務步驟門檻設定（防止玩家偷跑提早觸發）")]
@@ -126,6 +126,9 @@ public class DialogueTrigger : MonoBehaviour
         if (DialogueManager.IsDialogueOpen) return;
 
         int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
+        if (currentDefect == VisualEffectManager.CannabisDefectId &&
+            TryGetComponent(out BallCatchingChallenge challenge) && challenge.IsRunning) return;
+
         // 舊任務的專屬台詞與 UnityEvent 仍留在場景中，模式 9 只提供一般互動。
         bool groupMode = currentDefect == VisualEffectManager.GroupDefectId;
         DefectDialogueOverride matchedOverride = groupMode ? null : FindOverrideForDefect(currentDefect);

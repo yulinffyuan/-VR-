@@ -147,6 +147,7 @@ public class BallCatchingChallenge : MonoBehaviour
     private ThrownBall activeBall;
     private InteractableObject activeBallInteractable;
     private Coroutine challengeLoopCoroutine;
+    public bool IsRunning => isChallengeRunning;
     private bool isChallengeRunning = false;
     private int currentCatches = 0;
     private float nextAllowedCatchTime = 0f;
@@ -410,7 +411,10 @@ public class BallCatchingChallenge : MonoBehaviour
             ? Mathf.Max(0.35f, horizontalDist / Mathf.Max(0.5f, ballSpeed))
             : Mathf.Max(0.35f, ballFlightDuration);
 
-        BallSpeedProfile chosenProfile = PickBallSpeedProfile();
+        var perception = CannabisPerceptionController.Active;
+        BallSpeedProfile chosenProfile = perception
+            ? (currentCatches == 1 ? BallSpeedProfile.MidAirHesitation : BallSpeedProfile.Constant)
+            : PickBallSpeedProfile();
 
         GameObject ballObj;
         if (ballPrefab != null)
@@ -457,7 +461,7 @@ public class BallCatchingChallenge : MonoBehaviour
             throwArcHeight,
             playerCam.transform,
             chosenProfile,
-            speedVariationIntensity,
+            perception ? perception.PitchSlowdown : speedVariationIntensity,
             customSpeedCurve,
             onMissed: HandleBallMissed
         );
@@ -779,7 +783,10 @@ public class BallCatchingChallenge : MonoBehaviour
     private void PlaySound(AudioClip clip)
     {
         if (audioSource != null && clip != null)
-            audioSource.PlayOneShot(clip);
+        {
+            var perception = CannabisPerceptionController.Active;
+            audioSource.PlayOneShot(clip, perception ? perception.BallLevel : 1f);
+        }
     }
 
     void OnDrawGizmosSelected()

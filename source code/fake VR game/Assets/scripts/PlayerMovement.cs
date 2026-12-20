@@ -112,7 +112,9 @@ public class PlayerMovement : MonoBehaviour
         float target = sprint ? 1f : 0f;
         sprintBlend = duration <= 0f ? target :
             Mathf.MoveTowards(sprintBlend, target, Time.deltaTime / duration);
-        return fixedMoveSpeed * Mathf.Lerp(1f, useVR ? vrSprintMultiplier : sprintMultiplier, sprintBlend);
+        float speed = fixedMoveSpeed * Mathf.Lerp(1f, useVR ? vrSprintMultiplier : sprintMultiplier, sprintBlend);
+        var perception = CannabisPerceptionController.Active;
+        return perception ? speed * perception.PlayerRate : speed;
     }
 
     private static bool IsDown(KeyControl key)

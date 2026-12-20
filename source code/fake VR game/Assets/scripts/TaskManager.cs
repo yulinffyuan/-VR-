@@ -30,7 +30,7 @@ public class TaskStepData
 [System.Serializable]
 public class DefectTaskProfile
 {
-    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 K他命、5 遠視、6 蘑菇、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症）")]
+    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 蘑菇、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症）")]
     public int defectId;
     public string modeDisplayName;
     public string taskTitle;
@@ -78,6 +78,11 @@ public class TaskManager : MonoBehaviour
             return;
         }
         Instance = this;
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
     }
 
     void Start()
@@ -343,13 +348,15 @@ public class TaskManager : MonoBehaviour
             new DefectTaskProfile
             {
                 defectId = 4,
-                modeDisplayName = "K他命解離",
-                taskTitle = "空間尺度失調下的取水挑戰",
-                taskHint = "身體大小感與距離透視正在劇烈縮放，請透過桌椅比例重新判斷伸手距離。",
+                modeDisplayName = "大麻",
+                taskTitle = "幫忙歸還筆袋",
+                taskHint = "跟著任務標記前往目標，靠近後按下互動鍵。",
                 steps = new List<TaskStepData>
                 {
-                    new TaskStepData { stepDescription = "克服無重力漂浮與房間縮放感，走近擺放日常傢俱的休憩桌", showThroughWallGuide = true },
-                    new TaskStepData { stepDescription = "將準心對準桌上的馬克杯並按下互動鍵拿取飲水", showThroughWallGuide = false }
+                    new TaskStepData { stepDescription = "與櫃台人員對話", showThroughWallGuide = true },
+                    new TaskStepData { stepDescription = "前往展間尋找雕像旁的同學", showThroughWallGuide = true },
+                    new TaskStepData { stepDescription = "與雕像旁的同學對話並協助接球", showThroughWallGuide = true },
+                    new TaskStepData { stepDescription = "將筆袋還給在走廊上閒逛的女孩", showThroughWallGuide = true }
                 }
             },
             new DefectTaskProfile

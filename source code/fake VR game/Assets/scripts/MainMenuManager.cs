@@ -24,9 +24,9 @@ public class MainMenuManager : MonoBehaviour
     public Toggle touchToggle;  // 觸屏模式 (虛擬搖桿與觸控滑動)
     public Toggle debugToggle;  // 開發者(電腦)模式 (開啟鍵盤輸入)
 
-    [Header("場景切換設定")]
-    [Tooltip("按下開始遊戲後載入的場景 Build Index（預設為 1）")]
-    public int nextSceneIndex = 1;
+    [Header("體驗前須知與場景切換")]
+    [SerializeField] private ExperienceNotice experienceNotice;
+    [SerializeField] private string nextSceneName = "DefectSelectScene";
 
     [Header("搖桿選單導覽手感")]
     [Tooltip("使用右蘑菇頭調整 Slider 時的每秒變化比例")]
@@ -286,8 +286,22 @@ public class MainMenuManager : MonoBehaviour
 
     public void StartGame()
     {
+        if (experienceNotice == null)
+        {
+            Debug.LogError("主選單未綁定體驗前須知。", this);
+            return;
+        }
+        if (!mainMenuPanel.activeInHierarchy || experienceNotice.gameObject.activeSelf) return;
+
+        if (focusCoroutine != null) StopCoroutine(focusCoroutine);
+        mainMenuPanel.SetActive(false);
+        experienceNotice.Open(ShowMainMenu, ContinueToSelection);
+    }
+
+    private void ContinueToSelection()
+    {
         SaveSettings();
-        SceneManager.LoadScene(nextSceneIndex);
+        SceneManager.LoadScene(nextSceneName);
     }
 
     public void QuitGame()

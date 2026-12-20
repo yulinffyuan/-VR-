@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
@@ -6,6 +8,23 @@ using UnityEngine;
 
 public class WebGLBuildFix : IPreprocessBuildWithReport, IPostprocessBuildWithReport
 {
+    [Serializable]
+    private class VideoManifestEntry
+    {
+        public string clipName;
+        public string assetPath;
+        public string relativePath;
+    }
+
+    [Serializable]
+    private class VideoManifest
+    {
+        public List<VideoManifestEntry> entries = new List<VideoManifestEntry>();
+    }
+
+    private const string StreamingVideosDir = "Assets/StreamingAssets/Videos";
+    private const string ManifestAssetPath = "Assets/Resources/WebGLVideoManifest.json";
+
     public int callbackOrder => 0;
 
     [InitializeOnLoadMethod]
@@ -19,6 +38,81 @@ public class WebGLBuildFix : IPreprocessBuildWithReport, IPostprocessBuildWithRe
         if (report.summary.platform == BuildTarget.WebGL)
         {
             EnsureEmscriptenArgs();
+            SyncWebGLVideos();
+        }
+    }
+
+    [MenuItem("Tools/Sync WebGL Videos")]
+    public static void SyncWebGLVideos()
+    {
+        Directory.CreateDirectory(StreamingVideosDir);
+        Directory.CreateDirectory(Path.GetDirectoryName(ManifestAssetPath));
+
+        string[] guids = AssetDatabase.FindAssets("t:VideoClip");
+        var manifest = new VideoManifest();
+        var expectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string guid = guids[i];
+            string assetPath = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(assetPath)) continue;
+            if (assetPath.StartsWith("Assets/StreamingAssets/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!File.Exists(assetPath)) continue;
+
+            string ext = Path.GetExtension(assetPath);
+            if (string.IsNullOrEmpty(ext)) ext = ".mp4";
+
+            string fileName = guid + ext.ToLowerInvariant();
+            string destPath = Path.Combine(StreamingVideosDir, fileName);
+            expectedFiles.Add(fileName);
+
+            FileInfo srcInfo = new FileInfo(assetPath);
+            FileInfo dstInfo = new FileInfo(destPath);
+            if (!dstInfo.Exists || dstInfo.Length != srcInfo.Length || dstInfo.LastWriteTimeUtc != srcInfo.LastWriteTimeUtc)
+            {
+                File.Copy(assetPath, destPath, true);
+                File.SetLastWriteTimeUtc(destPath, srcInfo.LastWriteTimeUtc);
+                changed = true;
+            }
+
+            manifest.entries.Add(new VideoManifestEntry
+            {
+                clipName = Path.GetFileNameWithoutExtension(assetPath),
+                assetPath = assetPath.Replace('\\', '/'),
+                relativePath = "Videos/" + fileName
+            });
+        }
+
+        // 清除已不存在於專案中的過期備份影片
+        string[] existingFiles = Directory.GetFiles(StreamingVideosDir);
+        for (int i = 0; i < existingFiles.Length; i++)
+        {
+            string file = existingFiles[i];
+            if (file.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+            string name = Path.GetFileName(file);
+            if (!expectedFiles.Contains(name))
+            {
+                File.Delete(file);
+                string metaPath = file + ".meta";
+                if (File.Exists(metaPath)) File.Delete(metaPath);
+                changed = true;
+            }
+        }
+
+        string json = JsonUtility.ToJson(manifest, true);
+        string existingJson = File.Exists(ManifestAssetPath) ? File.ReadAllText(ManifestAssetPath) : string.Empty;
+        if (!string.Equals(existingJson, json, StringComparison.Ordinal))
+        {
+            File.WriteAllText(ManifestAssetPath, json);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            AssetDatabase.Refresh();
+            Debug.Log($"[WebGLBuildFix] 已同步 {manifest.entries.Count} 支 WebGL 影片至 {StreamingVideosDir}");
         }
     }
 

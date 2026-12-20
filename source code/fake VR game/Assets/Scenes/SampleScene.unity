@@ -89222,8 +89222,8 @@ MonoBehaviour:
   cameraScript: {fileID: 0}
   playerScript: {fileID: 2116574002}
   pauseAction: {fileID: 6698463711502372189, guid: c67513f7de7aeb54baf7db0fb6cde618, type: 3}
-  mainMenuSceneIndex: 1
-  defectSelectSceneIndex: 2
+  mainMenuSceneIndex: 0
+  defectSelectSceneIndex: 1
   rightStickSliderSpeed: 0.65
   gamepadSelectedColor: {r: 1, g: 0.86, b: 0.35, a: 1}
 --- !u!1001 &595559215
@@ -96422,7 +96422,8 @@ MonoBehaviour:
       talkAnimIndex: 0
       animTrigger: IsTalking
     - speakerName: "\u4F60"
-      content: "\u554A......\u6211\u5403\u904E\u98EF\u4E86......"
+      content: "\u554A......\u6211\u5403\u904E\u98EF\u4E86......\u563F\u563F\u563F\u2026\u2026"
+      silentReaction: "\u2026\u2026\uFF1F\uFF1F\uFF1F"
       voiceClip: {fileID: 0}
       paranoidContent: 
       facePlayerMode: 0
@@ -101255,12 +101256,6 @@ MonoBehaviour:
   severeWhisperVolume: 0.96
   playerTransform: {fileID: 2116574001}
   audioTransitionSpeed: 2.2
-  ketamineFootstepPitch: 0.72
-  ketamineAmbientPitch: 0.76
-  ketamineVoicePitch: 0.78
-  ketamineLowPassCutoff: 650
-  ketamineEchoDelayMs: 260
-  ketamineEchoDecay: 0.42
   shroomPitchWaveSpeed: 1.3
   shroomPitchSwing: 0.22
   shroomFilterWaveSpeed: 0.8
@@ -122380,9 +122375,9 @@ MonoBehaviour:
         m_PersistentCalls:
           m_Calls: []
   - defectId: 4
-    modeDisplayName: "K\u4ED6\u547D"
-    taskTitle: "\u62C9K\u4E00\u6642\uFF0C\u62C9\u8932\u4E00\u4E16"
-    taskHint: "\u82E5\u5728\u9AD4\u9A57\u4E2D\u611F\u53D7\u5230\u4EFB\u4F55\u4E0D\u9069\uFF0C\u8ACB\u52D9\u5FC5\u7D50\u675F\u904A\u6232\n\u4E26\u975C\u5750\u4F11\u606F"
+    modeDisplayName: "\u5927\u9EBB"
+    taskTitle: "\u5E6B\u5FD9\u6B78\u9084\u7B46\u888B"
+    taskHint: "\u8DDF\u8457\u4EFB\u52D9\u6A19\u8A18\u524D\u5F80\u76EE\u6A19\uFF0C\u9760\u8FD1\u5F8C\u6309\u4E0B\u4E92\u52D5\u9375\u3002"
     steps:
     - stepDescription: "\u8207\u6AC3\u53F0\u4EBA\u54E1\u5C0D\u8A71"
       targetInteractable: {fileID: 0}
@@ -122392,7 +122387,7 @@ MonoBehaviour:
       onStepCompleted:
         m_PersistentCalls:
           m_Calls: []
-    - stepDescription: "\u53BB\u5C55\u9593\u770B\u770B"
+    - stepDescription: "\u524D\u5F80\u5C55\u9593\u5C0B\u627E\u96D5\u50CF\u65C1\u7684\u540C\u5B78"
       targetInteractable: {fileID: 0}
       overrideInteractPrompt: 
       waypointTarget: {fileID: 453505177}
@@ -122400,7 +122395,7 @@ MonoBehaviour:
       onStepCompleted:
         m_PersistentCalls:
           m_Calls: []
-    - stepDescription: "\u8207\u5728\u96D5\u50CF\u65C1\u7684\u5973\u5B69\u5C0D\u8A71"
+    - stepDescription: "\u8207\u96D5\u50CF\u65C1\u7684\u540C\u5B78\u5C0D\u8A71\u4E26\u5354\u52A9\u63A5\u7403"
       targetInteractable: {fileID: 0}
       overrideInteractPrompt: 
       waypointTarget: {fileID: 1679600513}
@@ -140836,7 +140831,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4462488939305997665, guid: 7819c3963d9e870469ee3af1cc6cf0e3, type: 3}
       propertyPath: defectDialogueOverrides.Array.data[6].targetStepLines.Array.data[1].content
-      value: "\u6211......\u6C92\u4E8B......"
+      value: "\u6211......\u6C92\u4E8B......\u563F\u563F\u2026\u2026"
+      objectReference: {fileID: 0}
+    - target: {fileID: 4462488939305997665, guid: 7819c3963d9e870469ee3af1cc6cf0e3, type: 3}
+      propertyPath: defectDialogueOverrides.Array.data[6].targetStepLines.Array.data[1].silentReaction
+      value: "\u2026\u2026\uFF1F"
       objectReference: {fileID: 0}
     - target: {fileID: 4462488939305997665, guid: 7819c3963d9e870469ee3af1cc6cf0e3, type: 3}
       propertyPath: defectDialogueOverrides.Array.data[6].targetStepLines.Array.data[2].content
@@ -178578,6 +178577,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2063282896}
   - component: {fileID: 2063282897}
+  - component: {fileID: 2063282898}
   - component: {fileID: 1937071013}
   m_Layer: 0
   m_Name: VisualEffectManager
@@ -178601,6 +178601,74 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2063282898
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2063282895}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 917c95f8d9094d3abd6559839dfa2582, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  playerCamera: {fileID: 330585545}
+  challenge: {fileID: 1679600508}
+  perceptionShader: {fileID: 4800000, guid: b313039efcac431cb99389f861c3f033, type: 3}
+  firstEventDelay: 2
+  cooldown: {x: 2, y: 4}
+  fadeIn: 0.8
+  fadeOut: 0.6
+  sound:
+    airMusic: {fileID: 8300000, guid: dd0983809edd4eddb78e4c8515e2b57b, type: 3}
+    musicMix: 1
+    musicGain: 2.65
+    voiceLevel: 0.82
+    voiceSpace: 1
+    voiceWidth: 1
+    earlyReflection: 0.21
+    tailGain: 0.69
+    tailSeconds: 2
+    preDelayMs: 48
+    stepBalance: 1
+    stepPitch: 0.94
+    stride: 1.48
+  emphasizeSteps: 1
+  footstepGain: 2.4
+  ambienceDuringSteps: 0.35
+  stepSeconds: 5
+  stepCooldown: {x: 4, y: 7}
+  firstStepDelay: 0.25
+  enableDefocus: 1
+  blurPixels: 7
+  blurSeconds: {x: 1, y: 3}
+  enableFixation: 1
+  fixationSeconds: 1.4
+  gazeDistance: 16
+  gazeLayers:
+    serializedVersion: 2
+    m_Bits: 4294967291
+  peripheralPixels: 7
+  clearRadius: 0.2
+  enableWarp: 1
+  warpAmount: 0.024
+  warpSpeed: 1.2
+  warpSeconds: 4
+  warpRestSeconds: 2.5
+  warpBaseline: 0.35
+  contrastLoss: 0.09
+  vrVisualStrength: 0.55
+  dialogueWarpStrength: 0.45
+  ballWarpStrength: 0.3
+  enableSlowMotion: 1
+  playerSpeed: 0.7
+  npcSpeed: 0.65
+  slowSeconds: 5
+  extraScenery: []
+  alternatePitchSlowdown: 0.75
+  ambienceDuringBall: 0.55
+  ballSoundLevel: 1
 --- !u!114 &2063282897
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -178616,7 +178684,7 @@ MonoBehaviour:
   colorBlindVolume: {fileID: 1290064401}
   myopiaVolume: {fileID: 2068396872}
   migraineVolume: {fileID: 797963678}
-  ketamineVolume: {fileID: 2115141675}
+  cannabis: {fileID: 2063282898}
   hyperopiaVolume: {fileID: 936845997}
   shroomsVolume: {fileID: 1332224502}
   macularVolume: {fileID: 1478207645}
@@ -178627,13 +178695,6 @@ MonoBehaviour:
   mainCamera: {fileID: 330585545}
   transitionSpeed: 2
   baseFOV: 60
-  maxFovShift: 25
-  ketamineFovSpeed: 0.5
-  floatAmplitude: 0.25
-  floatSpeed: 1.2
-  enableKetamineAfterimage: 1
-  ketamineAfterimageIntensity: 0.78
-  ketamineAfterimageChromatic: 0.2
   shroomHueSpeed: 0.5
   shroomBreatheSpeed: 2
   shroomFovAmplitude: 3
@@ -180272,7 +180333,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &2115141675
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -180288,7 +180349,7 @@ MonoBehaviour:
   m_IsGlobal: 1
   priority: 0
   blendDistance: 0
-  weight: 1
+  weight: 0
   sharedProfile: {fileID: 11400000, guid: 7072d563ae90473438685be8296e2495, type: 2}
 --- !u!4 &2115141676
 Transform:
