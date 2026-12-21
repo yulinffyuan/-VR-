@@ -30,7 +30,7 @@ public class TaskStepData
 [System.Serializable]
 public class DefectTaskProfile
 {
-    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 LSD、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症）")]
+    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 LSD、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症、11 里多克現象）")]
     public int defectId;
     public string modeDisplayName;
     public string taskTitle;
@@ -41,6 +41,7 @@ public class DefectTaskProfile
 
 public class TaskManager : MonoBehaviour
 {
+    internal RiddochTaskController RiddochTask { get; private set; }
     public static TaskManager Instance { get; private set; }
 
     // 供 TaskTriggerPoint 查詢目前進行到第幾個步驟（若全數完成則回傳 -1）
@@ -108,9 +109,10 @@ public class TaskManager : MonoBehaviour
     /// </summary>
     public void LoadTaskForDefect(int defectId)
     {
-        // 先讓 Awake 的舊座位、觸發區完成綁定，再建立本局專用的五步任務。
-        // 不修改場景中的序列化清單，也不讓舊的第 2、3 步覆寫新導引點。
-        if (defectId == VisualEffectManager.GroupDefectId)
+        // 舊座位與觸發區在 Awake 綁定完成後，才建立本局專屬任務與導引點。
+        RiddochTask = defectId == RiddochModeController.Mode ? GetComponent<RiddochTaskController>() : null;
+        if (RiddochTask) activeProfile = RiddochTask.CreateProfile();
+        else if (defectId == VisualEffectManager.GroupDefectId)
         {
             var group = GetComponent<ParanoidGroupTaskController>();
             if (!group) group = gameObject.AddComponent<ParanoidGroupTaskController>();
@@ -118,9 +120,9 @@ public class TaskManager : MonoBehaviour
         }
         else activeProfile = taskProfiles.Find(profile => profile.defectId == defectId);
 
-        RefreshPanelVisibility();
         if (activeProfile == null)
         {
+            RefreshPanelVisibility();
             Debug.LogWarning($"[TaskManager] 找不到 defectId = {defectId} 的任務配置，已隱藏任務面板。");
             return;
         }
@@ -128,6 +130,7 @@ public class TaskManager : MonoBehaviour
         currentStepIndex = 0;
         isTaskCompleted = false;
 
+        RefreshPanelVisibility();
         ActivateStep(0);
         RefreshTaskUI();
     }
@@ -136,7 +139,7 @@ public class TaskManager : MonoBehaviour
     public void RefreshPanelVisibility()
     {
         if (panelCanvasGroup != null)
-            panelCanvasGroup.alpha = activeProfile != null && !DialogueManager.IsDialogueOpen ? 1f : 0f;
+            panelCanvasGroup.alpha = activeProfile != null && !(RiddochTask && isTaskCompleted) && !DialogueManager.IsDialogueOpen ? 1f : 0f;
     }
 
     private void ActivateStep(int index)
@@ -160,11 +163,19 @@ public class TaskManager : MonoBehaviour
     public void CompleteCurrentStep()
     {
         // 下列情境由專屬控制器推進，通用展品和舊觸發器不能跳過對話。
-        if (activeProfile?.defectId == AkinetopsiaMode.Mode ||
+        if (activeProfile?.defectId == RiddochModeController.Mode ||
+            activeProfile?.defectId == AkinetopsiaMode.Mode ||
             activeProfile?.defectId == PsychedelicMushroomManager.Mode ||
             activeProfile?.defectId == VisualEffectManager.PsychosisDefectId ||
             activeProfile?.defectId == VisualEffectManager.GroupDefectId) return;
         AdvanceStep();
+    }
+
+    internal void CompleteRiddochStep(int expectedStep)
+    {
+        if (activeProfile?.defectId != RiddochModeController.Mode || CurrentStepIndex != expectedStep) return;
+        AdvanceStep();
+        RefreshPanelVisibility();
     }
 
     internal void CompletePracticeStep(int expectedStep)

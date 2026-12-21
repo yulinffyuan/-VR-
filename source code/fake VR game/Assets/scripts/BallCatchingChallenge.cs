@@ -149,6 +149,7 @@ public class BallCatchingChallenge : MonoBehaviour
     private Coroutine challengeLoopCoroutine;
     public bool IsRunning => isChallengeRunning;
     internal AkinetopsiaMode motionPractice;
+    internal RiddochTaskController riddochPractice;
     internal InteractableObject CatchTarget => activeBallInteractable && activeBallInteractable.isInteractable
         ? activeBallInteractable : null;
     private bool isChallengeRunning = false;
@@ -448,7 +449,7 @@ public class BallCatchingChallenge : MonoBehaviour
             motionPractice.TrackBall(ballObj);
             foreach (var trail in ballObj.GetComponentsInChildren<TrailRenderer>(true)) trail.enabled = false;
         }
-        else if (addMotionTrail && ballObj.GetComponent<TrailRenderer>() == null)
+        else if (!riddochPractice && addMotionTrail && ballObj.GetComponent<TrailRenderer>() == null)
         {
             AttachMotionTrail(ballObj, finalDiameter);
         }
@@ -620,6 +621,7 @@ public class BallCatchingChallenge : MonoBehaviour
 
             currentCatches++;
             if (motionPractice) motionPractice.ShowScore(currentCatches);
+            if (riddochPractice) riddochPractice.ShowScore(currentCatches);
             PlaySound(catchSuccessClip);
 
             if (currentCatches < requiredCatches)
@@ -697,7 +699,7 @@ public class BallCatchingChallenge : MonoBehaviour
     private void CompleteChallenge()
     {
         isChallengeRunning = false;
-        UpdateStatusText(motionPractice ? string.Empty : "✔ 深度知覺變速接球挑戰完成！");
+        UpdateStatusText(motionPractice || riddochPractice ? string.Empty : "✔ 深度知覺變速接球挑戰完成！");
 
         ResetTriggerSafe(npcAnimator, npcSingleCatchTrigger);
         ResetTriggerSafe(npcAnimator, npcMissCatchTrigger);
@@ -706,6 +708,11 @@ public class BallCatchingChallenge : MonoBehaviour
         TriggerAnimatorSafe(npcAnimator, npcCelebrateTrigger);
         TriggerAnimatorSafe(playerAnimator, playerCelebrateTrigger);
 
+        if (riddochPractice)
+        {
+            riddochPractice.Finish();
+            return;
+        }
         if (motionPractice)
         {
             motionPractice.Finish(() => onChallengeCompleted?.Invoke());

@@ -23,6 +23,10 @@ public class VisualEffectManager : MonoBehaviour
     [Tooltip("被害妄想症 Volume（請掛載 Vignette 四周變暗 + Color Adjustments 飽和度降低）")]
     public Volume paranoidVolume;
 
+    [Header("里多克現象｜模式 11")]
+    [SerializeField] private RiddochModeController riddoch;
+    private bool riddochActive;
+
     [Header("大麻模式")]
     [SerializeField] private CannabisPerceptionController cannabis;
 
@@ -113,6 +117,7 @@ public class VisualEffectManager : MonoBehaviour
     void OnEnable()
     {
         RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+        if (riddochActive && riddoch) riddoch.enabled = true;
     }
 
     void Start()
@@ -169,6 +174,10 @@ public class VisualEffectManager : MonoBehaviour
                 isShroomsActive = true;
                 if (shroomsVolume) shroomsVolume.weight = GalleryWeight;
                 break;
+            case RiddochModeController.Mode:
+                riddochActive = true;
+                if (riddoch) riddoch.enabled = true;
+                break;
             case AkinetopsiaMode.Mode:
                 useObjectSampling = true;
                 isAkinetopsiaActive = true;
@@ -195,6 +204,7 @@ public class VisualEffectManager : MonoBehaviour
 
     void OnDisable()
     {
+        if (riddoch) riddoch.enabled = false;
         if (cannabis) cannabis.enabled = false;
         RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
         hyperopiaWeight = 0f;
@@ -460,6 +470,8 @@ public class VisualEffectManager : MonoBehaviour
 
     public void ResetAllEffects()
     {
+        riddochActive = false;
+        if (riddoch) riddoch.enabled = false;
         isColorBlindActive = false;
         isMyopiaActive = false;
         isMigraineActive = false;

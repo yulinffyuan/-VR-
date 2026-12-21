@@ -57,6 +57,7 @@ public class ThrownBall : MonoBehaviour
         elapsed = 0f;
         isFlying = true;
         transform.position = startPos;
+        if (RiddochModeController.Active) RiddochModeController.Active.TrackBall(transform);
     }
 
     void Update()

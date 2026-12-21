@@ -45,7 +45,8 @@ MonoBehaviour:
   - {fileID: 7833122117494664109}
   - {fileID: -2732178364260719850}
   - {fileID: 3487523916996490534}
-  m_RendererFeatureMap: ad6b866f10d7b46c16633bdf405a15da2635415a862c6630l
+  - {fileID: 3837409127879234041}
+  m_RendererFeatureMap: ad6b866f10d7b46c16633bdf405a15da2635415a862c6630f951153545374135l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -117,3 +118,17 @@ MonoBehaviour:
     BlurQuality: 0
     Falloff: 100
     SampleCount: -1
+--- !u!114 &3837409127879234041
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4bb3bc2d3a394ceba89c9da34c29dde5, type: 3}
+  m_Name: RiddochRenderFeature
+  m_EditorClassIdentifier: Assembly-CSharp::RiddochRenderFeature
+  m_Active: 1
+  shader: {fileID: 4800000, guid: 04b6f7b5886049519bf070a8dc079b90, type: 3}

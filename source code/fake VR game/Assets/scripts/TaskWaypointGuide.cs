@@ -175,6 +175,12 @@ public class TaskWaypointGuide : MonoBehaviour
             // 靠近該目標時自動淡出，避免擋住準心瞄準
             bool shouldShow = distance > hideNearDistance;
             float targetAlpha = shouldShow ? 1f : 0f;
+            var riddoch = TaskManager.Instance ? TaskManager.Instance.RiddochTask : null;
+            if (riddoch && shouldShow)
+            {
+                targetAlpha = riddoch.GuideAlpha(target, distance);
+                shouldShow = targetAlpha > .001f;
+            }
             slot.currentAlpha = Mathf.MoveTowards(slot.currentAlpha, targetAlpha, fadeSpeed * Time.deltaTime);
             if (slot.canvasGroup != null)
                 slot.canvasGroup.alpha = slot.currentAlpha;
