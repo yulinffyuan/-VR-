@@ -148,6 +148,9 @@ public class BallCatchingChallenge : MonoBehaviour
     private InteractableObject activeBallInteractable;
     private Coroutine challengeLoopCoroutine;
     public bool IsRunning => isChallengeRunning;
+    internal AkinetopsiaMode motionPractice;
+    internal InteractableObject CatchTarget => activeBallInteractable && activeBallInteractable.isInteractable
+        ? activeBallInteractable : null;
     private bool isChallengeRunning = false;
     private int currentCatches = 0;
     private float nextAllowedCatchTime = 0f;
@@ -440,7 +443,12 @@ public class BallCatchingChallenge : MonoBehaviour
         // 註冊為標準 InteractableObject，讓 GazeInteractor 準星瞄準時亮起提示導引與按鍵圖示
         SetupBallAsInteractable(ballObj);
 
-        if (addMotionTrail && ballObj.GetComponent<TrailRenderer>() == null)
+        if (motionPractice)
+        {
+            motionPractice.TrackBall(ballObj);
+            foreach (var trail in ballObj.GetComponentsInChildren<TrailRenderer>(true)) trail.enabled = false;
+        }
+        else if (addMotionTrail && ballObj.GetComponent<TrailRenderer>() == null)
         {
             AttachMotionTrail(ballObj, finalDiameter);
         }
@@ -611,6 +619,7 @@ public class BallCatchingChallenge : MonoBehaviour
             CleanupActiveBall();
 
             currentCatches++;
+            if (motionPractice) motionPractice.ShowScore(currentCatches);
             PlaySound(catchSuccessClip);
 
             if (currentCatches < requiredCatches)
@@ -688,7 +697,7 @@ public class BallCatchingChallenge : MonoBehaviour
     private void CompleteChallenge()
     {
         isChallengeRunning = false;
-        UpdateStatusText("✔ 深度知覺變速接球挑戰完成！");
+        UpdateStatusText(motionPractice ? string.Empty : "✔ 深度知覺變速接球挑戰完成！");
 
         ResetTriggerSafe(npcAnimator, npcSingleCatchTrigger);
         ResetTriggerSafe(npcAnimator, npcMissCatchTrigger);
@@ -696,6 +705,12 @@ public class BallCatchingChallenge : MonoBehaviour
 
         TriggerAnimatorSafe(npcAnimator, npcCelebrateTrigger);
         TriggerAnimatorSafe(playerAnimator, playerCelebrateTrigger);
+
+        if (motionPractice)
+        {
+            motionPractice.Finish(() => onChallengeCompleted?.Invoke());
+            return;
+        }
 
         if (onCompleteDialogue != null && onCompleteDialogue.Count > 0)
         {

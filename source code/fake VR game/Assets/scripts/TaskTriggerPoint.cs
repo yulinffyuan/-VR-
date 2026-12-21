@@ -9,7 +9,7 @@ using UnityEditor;
 [System.Serializable]
 public class DefectTriggerOverride
 {
-    [Tooltip("對應的視知覺障礙編號（0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:大麻, 5:遠視, 6:蘑菇, 7:運動盲, 8:黃斑部, 9:被害妄想）")]
+    [Tooltip("對應的視知覺障礙編號（0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:大麻, 5:遠視, 6:LSD, 7:運動盲, 8:黃斑部, 9:被害妄想）")]
     public int defectId = 0;
 
     [Tooltip("取消勾選則此障礙模式下完全忽略這個觸發點（不觸發、也不跳未準備提示）")]

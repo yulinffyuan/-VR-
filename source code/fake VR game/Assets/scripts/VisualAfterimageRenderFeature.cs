@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -5,134 +6,128 @@ using UnityEngine.Rendering.RenderGraphModule;
 
 public class VisualAfterimageRenderFeature : ScriptableRendererFeature
 {
-    public static bool isGlobalActive = false;
-    public static float trailIntensity = 0f;
-    public static float chromaticTrail = 0.5f;
-    public static bool isRendererFeaturePresent = false;
+    public static bool isGlobalActive;
+    public static float trailIntensity;
+    public static float chromaticTrail = .5f;
+    public static bool isRendererFeaturePresent;
+    internal static bool prepareHistory;
+    internal static float historyScale = .5f;
 
-    class AfterimagePass : ScriptableRenderPass
+    // 手機雙眼模式使用兩台相機，各自保留歷史，避免左右眼互寫或反覆重配。
+    private sealed class AfterimagePass : ScriptableRenderPass
     {
-        public Material material;
-        public float maxPersistence;
-        public float chromaticStrength;
+        private static readonly int Persistence = Shader.PropertyToID("_TrailPersistence");
+        private static readonly int Chromatic = Shader.PropertyToID("_ChromaticTrail");
+        private static readonly int HistoryTex = Shader.PropertyToID("_HistoryTex");
+        private readonly Material material;
+        private RTHandle history;
+        private bool prepared;
+        private int lastFrame = -2;
+        private float strength, chromatic;
+        private bool priming;
 
-        private RTHandle historyHandle;
-        private bool hasValidHistory = false;
-
-        public AfterimagePass()
+        internal AfterimagePass(Material blend)
         {
+            material = blend;
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
+            requiresIntermediateTexture = true;
         }
 
-        public void Dispose()
+        internal bool Setup(RenderTextureDescriptor desc, Settings settings, bool active)
         {
-            historyHandle?.Release();
-            historyHandle = null;
-            hasValidHistory = false;
-        }
-
-        class PassData
-        {
-            public TextureHandle source;
-            public RTHandle rawHistoryHandle;
-            public Material material;
-            public float persistence;
-            public float chromatic;
-        }
-
-        class CopyPassData
-        {
-            public TextureHandle source;
-        }
-
-        public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
-        {
-            if (material == null || !isGlobalActive || trailIntensity <= 0.001f)
+            float scale = Mathf.Clamp(historyScale, .35f, 1);
+            int width = Mathf.Max(1, Mathf.RoundToInt(desc.width * scale));
+            int height = Mathf.Max(1, Mathf.RoundToInt(desc.height * scale));
+            if (history == null || !history.rt || history.rt.width != width ||
+                history.rt.height != height || history.rt.graphicsFormat != desc.graphicsFormat)
             {
-                hasValidHistory = false;
-                return;
+                history?.Release();
+                history = RTHandles.Alloc(width, height, colorFormat: desc.graphicsFormat,
+                    filterMode: FilterMode.Bilinear, wrapMode: TextureWrapMode.Clamp, name: "VisualAfterimageHistory");
+                prepared = false;
+                lastFrame = -2;
             }
 
-            UniversalResourceData resourceData = frameData.Get<UniversalResourceData>();
-            UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
-
-            TextureHandle activeColor = resourceData.activeColorTexture;
-            var desc = cameraData.cameraTargetDescriptor;
-
-            if (historyHandle == null || historyHandle.rt == null ||
-                historyHandle.rt.width != desc.width || historyHandle.rt.height != desc.height)
+            priming = !active;
+            if (priming)
             {
-                historyHandle?.Release();
-                historyHandle = RTHandles.Alloc(
-                    desc.width,
-                    desc.height,
-                    colorFormat: desc.graphicsFormat,
-                    name: "VisualAfterimageHistory"
-                );
-                hasValidHistory = false;
+                lastFrame = -2;
+                if (prepared) return false;
+            }
+            strength = active && lastFrame == Time.frameCount - 1
+                ? Mathf.Clamp(trailIntensity * settings.maxPersistence, 0f, .9f) : 0f;
+            chromatic = settings.chromaticStrength * chromaticTrail;
+            return true;
+        }
+
+        internal void Release()
+        {
+            history?.Release();
+            history = null;
+        }
+
+        private sealed class PassData
+        {
+            internal TextureHandle source;
+            internal Texture previous;
+            internal Material material;
+            internal float persistence, chromatic;
+        }
+
+        private sealed class CopyData
+        {
+            internal TextureHandle source;
+        }
+
+        public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
+        {
+            var resources = frameData.Get<UniversalResourceData>();
+            if (resources.isActiveTargetBackBuffer) return;
+            var source = resources.activeColorTexture;
+            var saved = graph.ImportTexture(history);
+            var output = saved;
+            if (!priming)
+            {
+                var desc = graph.GetTextureDesc(source);
+                desc.clearBuffer = false;
+                desc.name = "VisualAfterimageBlend";
+                output = graph.CreateTexture(desc);
             }
 
-            TextureHandle historyTexture = renderGraph.ImportTexture(historyHandle);
-
-            TextureDesc tempDesc = new TextureDesc(desc.width, desc.height);
-            tempDesc.colorFormat = desc.graphicsFormat;
-            tempDesc.name = "VisualAfterimageTemp";
-            TextureHandle tempTexture = renderGraph.CreateTexture(tempDesc);
-
-            // 首幀啟動時先寫入乾淨歷史畫面，避免混合到未初始化緩衝區造成閃黑
-            float effectivePersistence = hasValidHistory
-                ? Mathf.Clamp(trailIntensity * maxPersistence, 0f, 0.90f)
-                : 0f;
-            hasValidHistory = true;
-
-            // 1. 將當前畫面與歷史殘影緩衝區混合
-            using (var builder = renderGraph.AddRasterRenderPass<PassData>("VisualAfterimage_Blend", out var passData))
+            // 進場只執行一次縮小版暖機，不顯示殘影。第一次正式混合也不採用先前的舊畫面。
+            using (var builder = graph.AddRasterRenderPass<PassData>(
+                priming ? "VisualAfterimage_Prime" : "VisualAfterimage_Blend", out var data))
             {
-                passData.source = activeColor;
-                passData.rawHistoryHandle = historyHandle;
-                passData.material = material;
-                passData.persistence = effectivePersistence;
-                passData.chromatic = chromaticStrength * chromaticTrail;
-
-                builder.UseTexture(passData.source, AccessFlags.Read);
-                builder.UseTexture(historyTexture, AccessFlags.Read);
-                builder.SetRenderAttachment(tempTexture, 0);
-
-                builder.SetRenderFunc((PassData data, RasterGraphContext context) =>
+                data.source = source;
+                data.previous = strength > 0 ? (Texture)history.rt : Texture2D.blackTexture;
+                data.material = material;
+                data.persistence = strength;
+                data.chromatic = chromatic;
+                builder.UseTexture(source, AccessFlags.Read);
+                if (strength > 0) builder.UseTexture(saved, AccessFlags.Read);
+                builder.SetRenderAttachment(output, 0, AccessFlags.WriteAll);
+                builder.SetRenderFunc(static (PassData pass, RasterGraphContext ctx) =>
                 {
-                    data.material.SetFloat("_TrailPersistence", data.persistence);
-                    data.material.SetFloat("_ChromaticTrail", data.chromatic);
-                    data.material.SetTexture("_HistoryTex", data.rawHistoryHandle);
-
-                    Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), data.material, 0);
+                    pass.material.SetFloat(Persistence, pass.persistence);
+                    pass.material.SetFloat(Chromatic, pass.chromatic);
+                    pass.material.SetTexture(HistoryTex, pass.previous);
+                    Blitter.BlitTexture(ctx.cmd, pass.source, new Vector4(1,1,0,0), pass.material, 0);
                 });
             }
+            prepared = true;
+            if (priming) return;
 
-            // 2. 輸出混合結果到主螢幕
-            using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>("VisualAfterimage_Apply", out var passData))
+            // 交給 URP 後續處理直接讀取全解析度混合圖，省去原本整張拷回的 Apply。
+            resources.cameraColor = output;
+            using (var builder = graph.AddRasterRenderPass<CopyData>("VisualAfterimage_SaveHistory", out var data))
             {
-                passData.source = tempTexture;
-                builder.UseTexture(passData.source, AccessFlags.Read);
-                builder.SetRenderAttachment(activeColor, 0);
-
-                builder.SetRenderFunc((CopyPassData data, RasterGraphContext context) =>
-                {
-                    Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), 0, false);
-                });
+                data.source = output;
+                builder.UseTexture(output, AccessFlags.Read);
+                builder.SetRenderAttachment(saved, 0, AccessFlags.WriteAll);
+                builder.SetRenderFunc(static (CopyData pass, RasterGraphContext ctx) =>
+                    Blitter.BlitTexture(ctx.cmd, pass.source, new Vector4(1,1,0,0), 0, true));
             }
-
-            // 3. 儲存混合後的畫面供下一幀延續指數衰減殘影拖尾
-            using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>("VisualAfterimage_SaveHistory", out var passData))
-            {
-                passData.source = tempTexture;
-                builder.UseTexture(passData.source, AccessFlags.Read);
-                builder.SetRenderAttachment(historyTexture, 0);
-
-                builder.SetRenderFunc((CopyPassData data, RasterGraphContext context) =>
-                {
-                    Blitter.BlitTexture(context.cmd, data.source, new Vector4(1, 1, 0, 0), 0, false);
-                });
-            }
+            lastFrame = Time.frameCount;
         }
     }
 
@@ -147,36 +142,52 @@ public class VisualAfterimageRenderFeature : ScriptableRendererFeature
     }
 
     public Settings settings = new Settings();
-    private AfterimagePass pass;
+    private readonly Dictionary<Camera, AfterimagePass> passes = new();
     private Material material;
 
     public override void Create()
     {
-        isRendererFeaturePresent = true;
-        if (settings.shader == null) return;
-        material = CoreUtils.CreateEngineMaterial(settings.shader);
-        pass = new AfterimagePass
-        {
-            material = this.material,
-            maxPersistence = settings.maxPersistence,
-            chromaticStrength = settings.chromaticStrength
-        };
+        ReleasePasses();
+        if (material) CoreUtils.Destroy(material);
+        material = settings.shader ? CoreUtils.CreateEngineMaterial(settings.shader) : null;
+        isRendererFeaturePresent = material != null;
     }
 
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
     {
+        if (!material) return;
         isRendererFeaturePresent = true;
-        if (material == null || !isGlobalActive || trailIntensity <= 0.001f) return;
+        bool active = isGlobalActive && trailIntensity > .001f;
+        if (!active && !prepareHistory)
+        {
+            if (passes.Count > 0) ReleasePasses();
+            return;
+        }
+        var cameraData = renderingData.cameraData;
+        var camera = cameraData.camera;
+        if (camera.cameraType != CameraType.Game || cameraData.renderType != CameraRenderType.Base ||
+            !cameraData.resolveFinalTarget) return;
 
-        pass.maxPersistence = settings.maxPersistence;
-        pass.chromaticStrength = settings.chromaticStrength;
-        renderer.EnqueuePass(pass);
+        if (!passes.TryGetValue(camera, out var pass))
+        {
+            pass = new AfterimagePass(material);
+            passes.Add(camera, pass);
+        }
+        if (pass.Setup(cameraData.cameraTargetDescriptor, settings, active))
+            renderer.EnqueuePass(pass);
+    }
+
+    private void ReleasePasses()
+    {
+        foreach (var pass in passes.Values) pass.Release();
+        passes.Clear();
     }
 
     protected override void Dispose(bool disposing)
     {
         isRendererFeaturePresent = false;
-        if (material != null) CoreUtils.Destroy(material);
-        pass?.Dispose();
+        ReleasePasses();
+        if (material) CoreUtils.Destroy(material);
+        material = null;
     }
 }

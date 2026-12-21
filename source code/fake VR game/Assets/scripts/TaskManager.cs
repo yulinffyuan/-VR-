@@ -30,7 +30,7 @@ public class TaskStepData
 [System.Serializable]
 public class DefectTaskProfile
 {
-    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 蘑菇、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症）")]
+    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 LSD、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症）")]
     public int defectId;
     public string modeDisplayName;
     public string taskTitle;
@@ -159,10 +159,24 @@ public class TaskManager : MonoBehaviour
     /// </summary>
     public void CompleteCurrentStep()
     {
-        // 兩個情境各自由專屬控制器推進，通用展品和舊觸發器不能跳過對話。
-        if (activeProfile?.defectId == VisualEffectManager.PsychosisDefectId ||
+        // 下列情境由專屬控制器推進，通用展品和舊觸發器不能跳過對話。
+        if (activeProfile?.defectId == AkinetopsiaMode.Mode ||
+            activeProfile?.defectId == PsychedelicMushroomManager.Mode ||
+            activeProfile?.defectId == VisualEffectManager.PsychosisDefectId ||
             activeProfile?.defectId == VisualEffectManager.GroupDefectId) return;
         AdvanceStep();
+    }
+
+    internal void CompletePracticeStep(int expectedStep)
+    {
+        if (activeProfile?.defectId == AkinetopsiaMode.Mode && CurrentStepIndex == expectedStep)
+            AdvanceStep();
+    }
+
+    internal void CompleteGalleryStep(int expectedStep)
+    {
+        if (activeProfile?.defectId == PsychedelicMushroomManager.Mode && CurrentStepIndex == expectedStep)
+            AdvanceStep();
     }
 
     internal void CompleteGroupStep(int expectedStep)
@@ -374,25 +388,27 @@ public class TaskManager : MonoBehaviour
             new DefectTaskProfile
             {
                 defectId = 6,
-                modeDisplayName = "致幻蘑菇",
-                taskTitle = "色彩流動中的形狀辨識",
-                taskHint = "物體表面色彩正隨時間循環偏移且邊界消融，請改以『幾何輪廓』辨識目標。",
+                modeDisplayName = "LSD",
+                taskTitle = "畫裡的長廊",
+                taskHint = "若感到不適，請停止體驗並休息。",
                 steps = new List<TaskStepData>
                 {
-                    new TaskStepData { stepDescription = "進入色彩豐富的展示間，觀察光源與牆面的色相流動", showThroughWallGuide = true },
-                    new TaskStepData { stepDescription = "不依賴表面顏色，找出展台上的『正立方體幾何雕塑』並互動", showThroughWallGuide = false }
+                    new TaskStepData { stepDescription = "觀察西廊的抽象畫，保持凝視" },
+                    new TaskStepData { stepDescription = "沿地紋前進，觸碰圖案中心" },
+                    new TaskStepData { stepDescription = "經過教室，走向長廊盡頭" },
+                    new TaskStepData { stepDescription = "觸碰獅子畫，回頭看看長廊" }
                 }
             },
             new DefectTaskProfile
             {
-                defectId = 7,
-                modeDisplayName = "Reverse Phi 錯覺",
-                taskTitle = "逆向殘影干擾下的儀器校準",
-                taskHint = "轉頭時高對比條紋會產生反方向蠕動的負片殘影，請放慢轉頭速度穩定準心。",
+                defectId = AkinetopsiaMode.Mode,
+                modeDisplayName = "運動盲",
+                taskTitle = "接球練習",
+                taskHint = "球靠近時按下互動鍵。漏接可以再試。",
                 steps = new List<TaskStepData>
                 {
-                    new TaskStepData { stepDescription = "走近設有高對比條紋與幾何圖案的視覺測試牆", showThroughWallGuide = true },
-                    new TaskStepData { stepDescription = "克服轉視角時的反向運動錯覺，對準牆上的校準開關並啟動", showThroughWallGuide = false }
+                    new TaskStepData { stepDescription = "找雕像旁的同學練習接球", showThroughWallGuide = true },
+                    new TaskStepData { stepDescription = "接住同學拋來的球" }
                 }
             },
             new DefectTaskProfile

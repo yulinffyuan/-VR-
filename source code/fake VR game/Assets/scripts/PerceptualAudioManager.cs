@@ -88,7 +88,7 @@ public class PerceptualAudioManager : MonoBehaviour
     [Header("6. 聽覺扭曲參數微調")]
     public float audioTransitionSpeed = 2.2f;
 
-    [Header("致幻蘑菇音效參數")]
+    [Header("LSD 音效參數")]
     public float shroomPitchWaveSpeed = 1.3f;
     public float shroomPitchSwing = 0.22f;
     public float shroomFilterWaveSpeed = 0.8f;

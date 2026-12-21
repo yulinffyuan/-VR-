@@ -13,7 +13,7 @@ public enum DialogueTaskActionType
 [System.Serializable]
 public class DefectDialogueOverride
 {
-    [Tooltip("對應 SelectedDefect 編號 (0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:大麻, 5:遠視, 6:蘑菇, 7:ReversePhi, 8:黃斑部)")]
+    [Tooltip("對應 SelectedDefect 編號 (0:正常, 1:色盲, 2:近視, 3:偏頭痛, 4:大麻, 5:遠視, 6:LSD, 7:ReversePhi, 8:黃斑部)")]
     public int defectId;
 
     [Header("1. 任務步驟門檻設定（防止玩家偷跑提早觸發）")]

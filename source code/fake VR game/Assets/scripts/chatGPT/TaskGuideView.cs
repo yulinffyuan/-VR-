@@ -28,7 +28,9 @@ public sealed class TaskGuideView : MonoBehaviour
         // 每列獨立顯示，避免某一步的富文字標籤改變後面步驟的樣式。
         Transform template = manager.taskStepsText.transform.parent;
         int visible = finished ? count : Mathf.Min(step + 1, count);
-        while (stepList.childCount < visible)
+        // 西廊四個步驟的列先共用已備妥的物件，切換時只顯示已抵達的步驟。
+        int needed = profile.defectId == PsychedelicMushroomManager.Mode ? count : visible;
+        while (stepList.childCount < needed)
             Instantiate(template, stepList, false);
 
         for (int i = 0; i < stepList.childCount; i++)

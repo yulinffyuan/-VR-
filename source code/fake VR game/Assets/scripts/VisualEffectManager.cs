@@ -56,7 +56,7 @@ public class VisualEffectManager : MonoBehaviour
     [Header("基準視角")]
     public float baseFOV = 60f;
 
-    [Header("致幻蘑菇奇幻參數")]
+    [Header("LSD 感官參數")]
     public float shroomHueSpeed = 0.5f;
     public float shroomBreatheSpeed = 2.0f;
     public float shroomFovAmplitude = 3f;
@@ -84,8 +84,14 @@ public class VisualEffectManager : MonoBehaviour
     private bool isMigraineActive = false;
     private bool isCannabisActive = false;
     private bool isHyperopiaActive = false;
+    internal bool GalleryActive => isShroomsActive;
+    internal float BreathPhase { get; private set; }
+    private float huePhase;
+    internal float GalleryWeight { get; set; } = 1f;
     private bool isShroomsActive = false;
     private bool isAkinetopsiaActive = false;
+    private bool useObjectSampling;
+    internal bool MotionSampling => useObjectSampling && isAkinetopsiaActive;
     private bool isMacularActive = false;
     private bool isParanoidActive = false;
     private bool isPsychosisActive = false;
@@ -159,8 +165,14 @@ public class VisualEffectManager : MonoBehaviour
                 break;
             case CannabisDefectId: isCannabisActive = true; break;
             case 5: isHyperopiaActive = true; break;
-            case 6: isShroomsActive = true; break;
-            case 7: isAkinetopsiaActive = true; break;
+            case 6:
+                isShroomsActive = true;
+                if (shroomsVolume) shroomsVolume.weight = GalleryWeight;
+                break;
+            case AkinetopsiaMode.Mode:
+                useObjectSampling = true;
+                isAkinetopsiaActive = true;
+                break;
             case 8: isMacularActive = true; break;
             case GroupDefectId:
                 isParanoidActive = true;
@@ -191,6 +203,7 @@ public class VisualEffectManager : MonoBehaviour
         ApplyPsychosisModeState(false);
         AkinetopsiaRenderFeature.isGlobalActive = false;
         AkinetopsiaRenderFeature.effectIntensity = 0f;
+        VisualAfterimageRenderFeature.prepareHistory = false;
         VisualAfterimageRenderFeature.isGlobalActive = false;
         VisualAfterimageRenderFeature.trailIntensity = 0f;
     }
@@ -217,7 +230,7 @@ public class VisualEffectManager : MonoBehaviour
         float targetHyperopia = isHyperopiaActive ? 1.0f : 0.0f;
         hyperopiaWeight = Mathf.MoveTowards(hyperopiaWeight, targetHyperopia, transitionSpeed * Time.deltaTime);
         if (hyperopiaVolume != null) hyperopiaVolume.weight = hyperopiaWeight;
-        UpdateVolumeWeight(shroomsVolume, isShroomsActive);
+        UpdateVolumeWeight(shroomsVolume, isShroomsActive, GalleryWeight);
         UpdateVolumeWeight(paranoidVolume, isParanoidActive);
 
         if (PerceptualAudioManager.Instance != null)
@@ -238,7 +251,8 @@ public class VisualEffectManager : MonoBehaviour
 
         UpdateParanoidVisualStages();
 
-        float targetAkinetopsia = isAkinetopsiaActive ? 1.0f : 0.0f;
+        // 模式 7 保留即時相機。其他模式的開發用 P 鍵仍可測試原來的全畫面特效。
+        float targetAkinetopsia = isAkinetopsiaActive && !useObjectSampling ? 1.0f : 0.0f;
         akinetopsiaWeight = Mathf.MoveTowards(akinetopsiaWeight, targetAkinetopsia, transitionSpeed * Time.deltaTime);
         AkinetopsiaRenderFeature.isGlobalActive = akinetopsiaWeight > 0.01f;
         AkinetopsiaRenderFeature.effectIntensity = akinetopsiaWeight;
@@ -259,11 +273,15 @@ public class VisualEffectManager : MonoBehaviour
 
         if (shroomsVolume != null && shroomsVolume.weight > 0.01f)
         {
-            currentTargetFOV += Mathf.Sin(Time.time * shroomBreatheSpeed) * shroomFovAmplitude * shroomsVolume.weight;
+            // 速度切換時持續累加相位。使用整局時間乘新速度會把色相和形變瞬間跳到別處。
+            float dt = Mathf.Min(Time.deltaTime, .067f);
+            BreathPhase = Mathf.Repeat(BreathPhase + dt * shroomBreatheSpeed, 8 * Mathf.PI);
+            huePhase = Mathf.Repeat(huePhase + dt * shroomHueSpeed, 2 * Mathf.PI);
+            currentTargetFOV += Mathf.Sin(BreathPhase) * shroomFovAmplitude * shroomsVolume.weight;
 
             if (shroomsColor != null)
             {
-                shroomsColor.hueShift.value = Mathf.Sin(Time.time * shroomHueSpeed) * 180f * shroomsVolume.weight;
+                shroomsColor.hueShift.value = Mathf.Sin(huePhase) * 180f * shroomsVolume.weight;
             }
         }
         else if (shroomsColor != null)
@@ -285,7 +303,7 @@ public class VisualEffectManager : MonoBehaviour
             if (Keyboard.current.vKey.wasPressedThisFrame) ToggleMigraineAura();
             if (Keyboard.current.kKey.wasPressedThisFrame) ToggleCannabis();
             if (Keyboard.current.hKey.wasPressedThisFrame) ToggleHyperopia();
-            if (Keyboard.current.sKey.wasPressedThisFrame) ToggleShrooms();
+            if (Keyboard.current.sKey.wasPressedThisFrame && PlayerPrefs.GetInt("SelectedDefect", 0) != PsychedelicMushroomManager.Mode) ToggleShrooms();
             if (Keyboard.current.pKey.wasPressedThisFrame) ToggleAkinetopsia();
             if (Keyboard.current.bKey.wasPressedThisFrame) ToggleMacularDegeneration();
             if (Keyboard.current.oKey.wasPressedThisFrame) ToggleParanoid();
@@ -415,11 +433,11 @@ public class VisualEffectManager : MonoBehaviour
         }
     }
 
-    private void UpdateVolumeWeight(Volume vol, bool isActive)
+    private void UpdateVolumeWeight(Volume vol, bool isActive, float intensity = 1f)
     {
         if (vol != null)
         {
-            float targetWeight = isActive ? 1.0f : 0.0f;
+            float targetWeight = isActive ? intensity : 0.0f;
             vol.weight = Mathf.MoveTowards(vol.weight, targetWeight, transitionSpeed * Time.deltaTime);
         }
     }
@@ -464,6 +482,7 @@ public class VisualEffectManager : MonoBehaviour
         currentParanoidExposure = 0f;
         AkinetopsiaRenderFeature.isGlobalActive = false;
         AkinetopsiaRenderFeature.effectIntensity = 0f;
+        VisualAfterimageRenderFeature.prepareHistory = false;
         VisualAfterimageRenderFeature.isGlobalActive = false;
         VisualAfterimageRenderFeature.trailIntensity = 0f;
 

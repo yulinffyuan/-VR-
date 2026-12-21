@@ -41,6 +41,7 @@ public class GazeInteractor : MonoBehaviour
     public float uiFadeSpeed = 12f;
 
     private InteractableObject currentTarget;
+    internal BallCatchingChallenge catchFocus;
     private bool isVRMode;
     private bool isTouchEnabled;
 
@@ -98,7 +99,11 @@ public class GazeInteractor : MonoBehaviour
 
         RefreshModeFlags();
 
-        ScanGazeTarget();
+        // 球的外觀與判定位置會短暫分離，接球期間讓觸控提示、左鍵與手把指向同一顆球。
+        if (catchFocus && catchFocus.IsRunning)
+            currentTarget = catchFocus.CatchTarget;
+        else
+            ScanGazeTarget();
         UpdatePromptVisuals(currentTarget != null, false);
         HandleInteractInput();
     }

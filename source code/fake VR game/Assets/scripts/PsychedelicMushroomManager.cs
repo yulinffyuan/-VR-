@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.Rendering;
@@ -9,7 +8,7 @@ using TMPro;
 [System.Serializable]
 public class MushroomStagePreset
 {
-    [Tooltip("階段名稱（顯示於進度提示中）")]
+    [Tooltip("階段名稱")]
     public string stageTitle = "階段 I：色彩飽和躍升";
 
     [Header("色彩飽和度與呼吸節奏（第一階段主打）")]
@@ -45,144 +44,387 @@ public class MushroomStagePreset
     [Range(0f, 5f)]
     public float bloomIntensity = 1.5f;
 
-    [Header("選填：進入此階段時彈出的囈語對話（第 4 階段建議留空，改用下方全部完成對話）")]
+    [Header("完成本階段後的對話與配音（可留空）")]
     public List<DialogueLine> stageDialogue = new List<DialogueLine>();
 }
 
+// 沿用場景既有的腳本 GUID、四段濾鏡、語音與事件引用。
 public class PsychedelicMushroomManager : MonoBehaviour
 {
-    [Header("1. 模式與蘑菇物件清單")]
-    [Tooltip("對應的視知覺障礙編號（預設 6 = 致幻蘑菇；非此模式時所有蘑菇自動隱藏）")]
-    public int shroomDefectId = 6;
-
-    [Tooltip("勾選後，自動將此物件底下的所有『直接子物件』視為可採集的蘑菇")]
-    public bool autoCollectChildMushrooms = true;
-
-    [Tooltip("若未勾選自動抓取子物件，可手動將場景中的 4 朵蘑菇拖入此清單")]
-    public List<GameObject> mushroomObjects = new List<GameObject>();
-
-    [Header("2. 任務導引標示設定（連動 TaskManager 與 TaskWaypointGuide）")]
-    [Tooltip("勾選後，會在蘑菇上方顯示空間導引標示")]
-    public bool enableWaypointGuide = true;
-
-    [Tooltip("勾選後，所有未採集的蘑菇（4 朵）會同時顯示各自獨立的導引圖示與距離")]
-    public bool showAllMushroomsSimultaneously = true;
-
-    [Tooltip("對應 TaskManager 中致幻蘑菇模式的第幾個步驟（0 = 第 1 步，1 = 第 2 步）")]
-    public int targetStepIndex = 0;
-
-    [Tooltip("勾選後，導引標示可穿透牆壁顯示並附帶距離公尺數")]
-    public bool showThroughWallGuide = true;
-
-    [Tooltip("（僅在取消勾選「同時顯示全部」時生效）勾選後自動追蹤距離最近的蘑菇")]
-    public bool trackNearestMushroom = true;
-
-    [Tooltip("導引標記懸浮在每朵蘑菇上方的高度（公尺），避免圖示貼在地板上")]
-    public float waypointHeightOffset = 0.6f;
-
-    [Header("3. 互動與碰撞容錯設定")]
-    [Tooltip("準心對準蘑菇時顯示的互動文字")]
-    public string collectPromptText = "採集蘑菇";
-    [Tooltip("自動生成的碰撞器放大倍率（方便手機觸屏與 VR 瞄準較小的蘑菇）")]
-    [Range(1.0f, 2.5f)]
-    public float colliderScaleMultiplier = 1.4f;
-
-    [Header("4. 四階段漸進加重設定（每吃一朵加重一階）")]
-    [Tooltip("需要採集的蘑菇總數（預設 4 朵，對應下方 4 個漸進加重階段）")]
-    public int totalRequiredCount = 4;
-
-    [Tooltip("切換到下一階段時的視覺平滑過渡速度")]
-    public float stageTransitionSpeed = 1.6f;
-
-    [Tooltip("第 1 ~ 4 階段的漸進加重參數（吃第 1 朵套用 Element 0，吃第 4 朵套用 Element 3）")]
-    public List<MushroomStagePreset> stagePresets = new List<MushroomStagePreset>
+    [System.Serializable]
+    public sealed class PaintingSettings
     {
-        new MushroomStagePreset
-        {
-            stageTitle = "階段 I：色彩飽和躍升",
-            saturation = 58f,
-            hueSpeed = 0.85f,
-            breatheSpeed = 2.4f,
-            fovAmplitude = 4.2f,
-            afterimageIntensity = 0f,
-            lensDistortionIntensity = 0.14f,
-            distortionWaveAmplitude = 0.04f,
-            lensScale = 0.98f,
-            chromaticAberration = 0.45f,
-            bloomIntensity = 1.5f
-        },
-        new MushroomStagePreset
-        {
-            stageTitle = "階段 II：視覺殘影浮現",
-            saturation = 68f,
-            hueSpeed = 1.25f,
-            breatheSpeed = 3.0f,
-            fovAmplitude = 5.8f,
-            afterimageIntensity = 0.74f,
-            lensDistortionIntensity = 0.28f,
-            distortionWaveAmplitude = 0.09f,
-            lensScale = 0.95f,
-            chromaticAberration = 0.70f,
-            bloomIntensity = 2.0f
-        },
-        new MushroomStagePreset
-        {
-            stageTitle = "階段 III：空間扭曲加劇",
-            saturation = 78f,
-            hueSpeed = 1.70f,
-            breatheSpeed = 3.6f,
-            fovAmplitude = 7.5f,
-            afterimageIntensity = 0.85f,
-            lensDistortionIntensity = 0.46f,
-            distortionWaveAmplitude = 0.15f,
-            lensScale = 0.91f,
-            chromaticAberration = 0.90f,
-            bloomIntensity = 2.5f
-        },
-        new MushroomStagePreset
-        {
-            stageTitle = "階段 IV：深層迷幻",
-            saturation = 88f,
-            hueSpeed = 2.20f,
-            breatheSpeed = 4.2f,
-            fovAmplitude = 9.5f,
-            afterimageIntensity = 0.94f,
-            lensDistortionIntensity = 0.62f,
-            distortionWaveAmplitude = 0.20f,
-            lensScale = 0.88f,
-            chromaticAberration = 1.00f,
-            bloomIntensity = 3.1f
-        }
-    };
+        public string prompt = "仔細觀察";
+        [Range(.2f, 10)] public float gazeSeconds = 3;
+        [Range(0, .1f)] public float breath = .036f;
+        [Range(.1f, 4)] public float breathSpeed = 1.55f;
+        [Range(0, .08f)] public float paintDrift = .019f;
+        [Range(0, 1)] public float idleStrength = .14f;
+    }
 
-    [Header("5. 視覺管理器參考（留空會自動尋找）")]
+    [System.Serializable]
+    public sealed class TrailSettings
+    {
+        public string prompt = "觸碰圖案";
+        [Tooltip("三個必經點與互動圖案的世界 X 座標，由東向西依序遞減。")]
+        public Vector3 checkpoints = new Vector3(-36, -42, -48);
+        public float sealX = -51.4f;
+        [Range(.6f, 2)] public float sealRadius = 1.25f;
+        [Range(.4f, 2.2f)] public float halfWidth = 1.28f;
+        [Range(.3f, 3)] public float patternDensity = 1.15f;
+        [Range(1, 12)] public float spreadSpeed = 5;
+        [Range(0, 1)] public float opacity = .88f;
+        [Min(0)] public float guideDelay = 6;
+        public Color amber = new Color(1,.65f,.055f);
+        public Color azure = new Color(.02f,.68f,1);
+    }
+
+    [System.Serializable]
+    public sealed class PassageSettings
+    {
+        [Tooltip("西廊世界 X 座標，開始位置須在地紋之後，結束位置在獅子畫之前。")]
+        public float startX = -54, endX = -82;
+        [Range(0, 1.5f)] public float flowSpeed = .8f;
+        [Range(0, 1)] public float contrast = .54f;
+        [Range(0, .85f)] public float recession = .56f;
+        [Range(0, 1)] public float vrStrength = .48f;
+    }
+
+    [System.Serializable]
+    public sealed class FinaleSettings
+    {
+        public string prompt = "觸碰畫作";
+        [Range(2, 24)] public float floodSeconds = 8;
+        [Range(0, .09f)] public float maneMotion = .046f;
+        [Range(.1f, 4)] public float speed = 1.4f;
+        [Range(0, 1)] public float eyeStability = .98f;
+        [Range(0, 1)] public float coverage = .89f;
+        [Range(.4f, 2)] public float ribbonDensity = 1;
+    }
+
+    [Header("LSD｜西廊場景綁定")]
+    public SpriteRenderer abstractPainting, lionPainting;
+    public MeshFilter passageMesh;
+    public GazeInteractor gaze;
+    public Shader galleryShader;
     public VisualEffectManager visualEffectManager;
-
-    [Header("6. 進度提示、音效與完成任務設定")]
     public TextMeshProUGUI progressPromptText;
+    [InspectorName("I　畫作呼吸")] public PaintingSettings painting = new();
+    [InspectorName("II　地面幻紋")] public TrailSettings trail = new();
+    [InspectorName("III　長廊延伸")] public PassageSettings passage = new();
+    [InspectorName("IV　色彩回流")] public FinaleSettings finale = new();
+
+    [Header("LSD｜進場與效能")]
+    [Tooltip("進場時套用第一階段的比例。首次凝視時平滑上升至完整強度。")]
+    [Range(0f, .6f)] public float entryIntensity = .25f;
+    [Tooltip("僅縮小殘影歷史緩衝，不改變主畫面解析度。0.5 表示寬高各半，1 為原解析度。")]
+    [Range(.35f, 1f)] public float historyScale = .5f;
+
+    [Header("各階段全域濾鏡及對話｜依序 I 到 IV")]
+    [Range(.1f, 6)] public float stageTransitionSpeed = 1.6f;
+    public List<MushroomStagePreset> stagePresets = new();
+    [Header("選填音效與事件")]
     public AudioSource audioSource;
-    public AudioClip collectClip;
-    public AudioClip stageUpClip;
-
-    [Tooltip("採集滿全部 4 朵蘑菇時，自動彈出的完成對話")]
-    public List<DialogueLine> onAllCollectedDialogue = new List<DialogueLine>();
-
-    [Tooltip("勾選後，收齊全部蘑菇時自動推進 TaskManager 對應步驟")]
-    public bool completeTaskOnAllCollected = true;
+    [InspectorName("互動音效")] public AudioClip collectClip;
+    [InspectorName("階段音效")] public AudioClip stageUpClip;
     public UnityEvent onStageIncreased;
-    public UnityEvent onAllMushroomsCollected;
+    [InspectorName("完成展演")] public UnityEvent onAllMushroomsCollected;
 
-    private int collectedCount = 0;
-    private int currentStageIndex = -1;
-    private bool isAllCompleted = false;
+    internal const int Mode = 6;
+    private TaskManager tasks;
+    private LsdGalleryVisuals visuals;
+    private Transform eye, waypoint;
+    private InteractableObject art, seal, lion;
+    private BoxCollider artBox, sealBox;
+    private bool ready;
+    private float attention;
+    private int currentStageIndex = -1, checkpoint, lastProgress = -1;
+    private bool observing, speaking, flooding, committed;
+    private float watched, trailTime, idle, flow, lastX, flood, activation;
+    private int Step => tasks ? tasks.CurrentStepIndex : -1;
+    private float Center => lionPainting.transform.position.z;
+    private bool VR => GameModeManager.Instance && GameModeManager.Instance.RightEyeCamera;
+    private bool InHall => Mathf.Abs(eye.position.z - Center) < 2.46f;
+    private bool Blocked => Time.timeScale <= 0 || speaking || DialogueManager.IsDialogueOpen;
 
-    private readonly Dictionary<GameObject, Transform> mushroomAnchors = new Dictionary<GameObject, Transform>();
-    private readonly List<Transform> activeAnchorBuffer = new List<Transform>();
-    private TaskManager cachedTaskManager;
-    private TaskWaypointGuide cachedWaypointGuide;
-    private Transform playerReference;
+    private void Awake()
+    {
+        // 保留原場景的四個舊物件與引用，所有模式均停用舊採集互動。
+        foreach (Transform child in transform) child.gameObject.SetActive(false);
+        if (progressPromptText) progressPromptText.text = "";
+        if (PlayerPrefs.GetInt("SelectedDefect", 0) != Mode) enabled = false;
+        else if (visualEffectManager) visualEffectManager.GalleryWeight = entryIntensity;
+    }
 
-    // 當前平滑插值中的視覺數值
+    private void Start()
+    {
+        tasks = TaskManager.Instance;
+        if (!gaze) gaze = FindAnyObjectByType<GazeInteractor>(FindObjectsInactive.Include);
+        if (!tasks || !gaze || !abstractPainting || !lionPainting || !passageMesh ||
+            !galleryShader || !visualEffectManager || stagePresets.Count != 4)
+        {
+            Debug.LogError("LSD 西廊缺少場景引用或四段設定。", this);
+            enabled = false;
+            return;
+        }
+        eye = gaze.transform;
+        lastX = eye.position.x;
+        visualEffectManager.GalleryWeight = entryIntensity;
+        CacheBaselineVisualSettings();
+        visuals = new LsdGalleryVisuals(this);
+        waypoint = new GameObject("LSD 導引").transform;
+        waypoint.SetParent(transform, false);
+        art = MakeTarget("抽象畫", abstractPainting.bounds.center,
+            abstractPainting.bounds.size + new Vector3(0,0,.05f), painting.prompt);
+        artBox = art.GetComponent<BoxCollider>();
+        lion = MakeTarget("獅子畫", lionPainting.bounds.center,
+            lionPainting.bounds.size + new Vector3(.05f,0,0), finale.prompt);
+        seal = MakeTarget("地紋中心", new Vector3(trail.sealX, -.01f, Center),
+            new Vector3(2*trail.sealRadius,.04f,2*trail.sealRadius), trail.prompt);
+        sealBox = seal.GetComponent<BoxCollider>();
+    }
+
+    private InteractableObject MakeTarget(string label, Vector3 center, Vector3 size, string prompt)
+    {
+        var obj = new GameObject(label);
+        obj.layer = LayerMask.NameToLayer("Interactable");
+        obj.transform.SetParent(transform, false);
+        obj.transform.position = center;
+        obj.AddComponent<BoxCollider>().size = size;
+        var target = obj.AddComponent<InteractableObject>();
+        target.defaultPrompt = prompt;
+        target.RuntimeInteraction = Interact;
+        obj.SetActive(false);
+        return target;
+    }
+
+    private void Enter(int index)
+    {
+        idle = 0;
+        lastProgress = -1;
+        if (progressPromptText) progressPromptText.text = "";
+        if (index == 0)
+        {
+            art.gameObject.SetActive(true);
+            Guide(art.transform.position + Vector3.up * 1.45f);
+        }
+        else if (index == 1)
+        {
+            Guide(null);
+            SetStage(1);
+        }
+        else if (index == 2)
+            Guide(new Vector3(passage.startX,1.45f,Center));
+        else if (index == 3)
+        {
+            lion.gameObject.SetActive(true);
+            Guide(lion.transform.position + Vector3.up * 1.6f);
+        }
+    }
+
+    private void Guide(Vector3? position)
+    {
+        var step = tasks.GetCurrentStepData();
+        if (step == null) return;
+        if (position.HasValue) waypoint.position = position.Value;
+        step.waypointTarget = position.HasValue ? waypoint : null;
+        step.showThroughWallGuide = position.HasValue;
+    }
+
+    private void Interact(InteractableObject target)
+    {
+        if (Blocked || !DialogueManager.CanStartNewDialogue || !InHall) return;
+        if (Step == 0 && target == art && !observing)
+        {
+            observing = true;
+            art.SetInteractable(false);
+            Guide(null);
+            SetStage(0);
+        }
+        else if (Step == 1 && target == seal && checkpoint == 3)
+        {
+            seal.gameObject.SetActive(false);
+            Guide(null);
+            Speak(1);
+        }
+        else if (Step == 3 && target == lion && !flooding)
+        {
+            lion.gameObject.SetActive(false);
+            flooding = true;
+            Guide(null);
+            SetStage(3);
+        }
+        else return;
+        PlaySound(collectClip);
+    }
+
+    private void SetStage(int index)
+    {
+        currentStageIndex = index;
+        PlaySound(stageUpClip);
+        onStageIncreased?.Invoke();
+    }
+
+    private void Speak(int index)
+    {
+        if (speaking || committed || Step != index) return;
+        speaking = true;
+        if (progressPromptText) progressPromptText.text = "";
+        void Finish()
+        {
+            if (!this || !enabled || !tasks || Step != index) return;
+            speaking = false;
+            if (index == 3) committed = true;
+            tasks.CompleteGalleryStep(index);
+            if (index < 3) Enter(index + 1);
+            else onAllMushroomsCollected?.Invoke();
+        }
+        var lines = stagePresets[index].stageDialogue;
+        if (lines != null && lines.Count > 0 && DialogueManager.Instance)
+            DialogueManager.Instance.StartDialogue(lines, Finish);
+        else Finish();
+    }
+
+    private void Update()
+    {
+        if (visuals == null || !eye || !tasks) return;
+        // 場景物件的 Start 順序不固定，等 TaskManager 載入本次任務再註冊第一個導引。
+        if (!ready)
+        {
+            if (tasks.GetCurrentStepData() == null) return;
+            Enter(0);
+            ready = true;
+        }
+        float dt = Time.deltaTime;
+        float x = eye.position.x;
+        float travel = Mathf.Clamp(lastX - x, 0, 12 * dt);
+        float previousX = lastX;
+        lastX = x;
+        if (dt <= 0) return;
+        if (!Blocked && Step >= 0)
+        {
+            switch (Step)
+            {
+                case 0:
+                    if (!observing) break;
+                    bool focused = InHall && artBox.Raycast(new Ray(eye.position,eye.forward), out _, gaze.interactDistance + gaze.gazeRadius);
+                    if (focused) watched += dt;
+                    attention = Mathf.MoveTowards(attention, focused ? 1 : 0, dt * 2);
+                    activation = Mathf.Clamp01(watched / Mathf.Max(.2f,painting.gazeSeconds));
+                    int percent = Mathf.FloorToInt(activation*100);
+                    if (progressPromptText && lastProgress != percent)
+                        progressPromptText.SetText("凝視畫作　{0}%", percent);
+                    lastProgress = percent;
+                    if (focused) { idle = 0; Guide(null); }
+                    else if ((idle += dt) > 2f) Guide(art.transform.position + Vector3.up * 1.45f);
+                    if (activation >= 1 && DialogueManager.CanStartNewDialogue)
+                    {
+                        art.gameObject.SetActive(false);
+                        Guide(null);
+                        Speak(0);
+                    }
+                    break;
+                case 1: UpdateTrail(dt, previousX, x); break;
+                case 2:
+                    if (!InHall)
+                    {
+                        Guide(new Vector3(passage.startX,1.45f,Center));
+                        break;
+                    }
+                    if (x <= passage.startX && currentStageIndex < 2) SetStage(2);
+                    if (currentStageIndex == 2)
+                    {
+                        Guide(null);
+                        flow += travel * passage.flowSpeed;
+                        if (x <= passage.endX && DialogueManager.CanStartNewDialogue) Speak(2);
+                    }
+                    break;
+                case 3:
+                    if (!flooding) break;
+                    flood = Mathf.Min(1, flood + dt / Mathf.Max(2,finale.floodSeconds));
+                    if (flood >= 1 && DialogueManager.CanStartNewDialogue) Speak(3);
+                    break;
+            }
+        }
+        if (currentStageIndex >= 1) trailTime += dt;
+        bool vr = VR;
+        float strength = vr ? passage.vrStrength : 1;
+        float along = Mathf.InverseLerp(passage.startX, passage.endX, x);
+        float stretch = Step == 2 && currentStageIndex == 2 && InHall ?
+            Mathf.SmoothStep(0,1,along*2) * Mathf.SmoothStep(0,1,(1-along)*4) * strength : 0;
+        // 先以低權重套用 I 的濾鏡。凝視進度只改變權重，不會提早觸發任務或對話。
+        visualEffectManager.GalleryWeight = currentStageIndex < 1
+            ? Mathf.SmoothStep(entryIntensity, 1, activation) : 1;
+        VisualAfterimageRenderFeature.prepareHistory = visualEffectManager.GalleryActive;
+        VisualAfterimageRenderFeature.historyScale = historyScale;
+        float localStrength = currentStageIndex < 1 ? activation * attention : 1;
+        visuals.Draw(eye.position, localStrength, trailTime, flow, stretch, flood, visualEffectManager.GalleryActive);
+        if (!visualEffectManager.GalleryActive) return;
+        ReadStage(Mathf.Max(0, currentStageIndex));
+        targetFovAmplitude *= vr ? 0 : 1;
+        targetDistortionIntensity *= strength;
+        targetDistortionWave *= strength;
+        targetAfterimage *= vr ? .72f : 1;
+        BlendVisuals();
+    }
+
+    private void UpdateTrail(float dt, float previousX, float x)
+    {
+        idle += dt;
+        Vector3 center = new Vector3(trail.sealX,-.01f,Center);
+        Vector3 size = new Vector3(2*trail.sealRadius,.04f,2*trail.sealRadius);
+        if (seal.transform.position != center) seal.transform.position = center;
+        if (sealBox.size != size) sealBox.size = size;
+        // 走廊狹窄，跨過剖面即算通過。衝刺或低幀率也不漏算，教室內不計。
+        while (checkpoint < 3 && InHall && Mathf.Min(previousX,x) <= trail.checkpoints[checkpoint]
+               && Mathf.Max(previousX,x) >= trail.checkpoints[checkpoint] - .6f)
+        {
+            checkpoint++;
+            idle = 0;
+        }
+        if (checkpoint == 3 && trailTime * trail.spreadSpeed >= abstractPainting.transform.position.x - trail.sealX + .8f)
+        {
+            if (!seal.gameObject.activeSelf) seal.gameObject.SetActive(true);
+            Guide(center + Vector3.up * .65f);
+        }
+        else if (checkpoint < 3 && idle >= trail.guideDelay)
+            Guide(new Vector3(trail.checkpoints[checkpoint],.55f,Center));
+        else Guide(null);
+    }
+
+    private void OnValidate()
+    {
+        if (trail == null || passage == null) return;
+        var points = trail.checkpoints;
+        points.x = Mathf.Clamp(points.x,-46,-33);
+        points.y = Mathf.Clamp(points.y,-48,points.x-.5f);
+        points.z = Mathf.Clamp(points.z,-50,points.y-.5f);
+        trail.checkpoints = points;
+        trail.sealX = Mathf.Clamp(trail.sealX,-53,points.z-.5f);
+        passage.startX = Mathf.Clamp(passage.startX,-78,trail.sealX-.5f);
+        passage.endX = Mathf.Clamp(passage.endX,-87,passage.startX-2);
+    }
+
+    private void PlaySound(AudioClip clip)
+    {
+        if (audioSource && clip) audioSource.PlayOneShot(clip);
+    }
+
+    private void OnDisable()
+    {
+        if (visuals == null) return;
+        VisualAfterimageRenderFeature.prepareHistory = false;
+        visuals.Dispose();
+        visuals = null;
+        if (visualEffectManager) visualEffectManager.GalleryWeight = 1;
+        RestoreBaselineVisualSettings();
+        if (progressPromptText) progressPromptText.text = "";
+        if (waypoint) Destroy(waypoint.gameObject);
+        if (art) Destroy(art.gameObject);
+        if (lion) Destroy(lion.gameObject);
+        if (seal) Destroy(seal.gameObject);
+    }
+
     private float activeSaturation;
     private float activeHueSpeed;
     private float activeBreatheSpeed;
@@ -210,7 +452,6 @@ public class PsychedelicMushroomManager : MonoBehaviour
     private float baseHueSpeed;
     private float baseBreatheSpeed;
     private float baseFovAmplitude;
-    private FieldInfo fovAmplitudeField;
     private bool hasCachedBaseVfx = false;
 
     private ColorAdjustments shroomColorAdjustments;
@@ -234,85 +475,12 @@ public class PsychedelicMushroomManager : MonoBehaviour
     private bool origXMultOverrideState;
     private bool origYMultOverrideState;
     private bool hasCachedVolumeOverrides = false;
+    private bool origChromaticOverride, origBloomOverride;
 
-    [ContextMenu("套用預設四階段飽和度與殘影數值")]
-    public void ApplyDefaultStageCurves()
+    private void BlendVisuals()
     {
-        if (stagePresets == null || stagePresets.Count < 4) return;
-
-        stagePresets[0].stageTitle = "階段 I：色彩飽和躍升";
-        stagePresets[0].saturation = 58f;
-        stagePresets[0].afterimageIntensity = 0f;
-
-        stagePresets[1].stageTitle = "階段 II：視覺殘影浮現";
-        stagePresets[1].saturation = 68f;
-        stagePresets[1].afterimageIntensity = 0.74f;
-
-        stagePresets[2].stageTitle = "階段 III：空間扭曲加劇";
-        stagePresets[2].saturation = 78f;
-        stagePresets[2].afterimageIntensity = 0.85f;
-
-        stagePresets[3].stageTitle = "階段 IV：深層迷幻";
-        stagePresets[3].saturation = 88f;
-        stagePresets[3].afterimageIntensity = 0.94f;
-    }
-
-    void Awake()
-    {
-        CollectMushroomList();
-
-        int currentDefect = PlayerPrefs.GetInt("SelectedDefect", 0);
-        bool isTargetMode = (currentDefect == shroomDefectId);
-
-        VisualAfterimageRenderFeature.isGlobalActive = false;
-        VisualAfterimageRenderFeature.trailIntensity = 0f;
-
-        if (!isTargetMode)
-        {
-            SetAllMushroomsActive(false);
-            if (progressPromptText != null)
-                progressPromptText.text = string.Empty;
-            enabled = false;
-            return;
-        }
-
-        SetAllMushroomsActive(true);
-        PrepareMushroomAnchors();
-        SetupMushroomsInteractable();
-
-        cachedTaskManager = ResolveTaskManager();
-        cachedWaypointGuide = ResolveWaypointGuide();
-        SyncActiveMushroomWaypoints();
-    }
-
-    void Start()
-    {
-        if (visualEffectManager == null)
-            visualEffectManager = FindAnyObjectByType<VisualEffectManager>(FindObjectsInactive.Include);
-
-        if (Camera.main != null)
-            playerReference = Camera.main.transform;
-        else
-        {
-            PlayerMovement pm = FindAnyObjectByType<PlayerMovement>();
-            if (pm != null) playerReference = pm.transform;
-        }
-
-        CacheBaselineVisualSettings();
-        SyncActiveMushroomWaypoints();
-        UpdateProgressUI();
-    }
-
-    void Update()
-    {
-        if (enableWaypointGuide && !isAllCompleted)
-        {
-            SyncActiveMushroomWaypoints();
-        }
-
-        if (currentStageIndex < 0) return;
-
-        float dt = stageTransitionSpeed * Time.deltaTime;
+        // 指數平滑在低幀率時仍維持相同時間尺度，長幀不會一次跳完所有參數。
+        float dt = 1f - Mathf.Exp(-stageTransitionSpeed * Mathf.Min(Time.deltaTime, .067f));
         activeSaturation = Mathf.Lerp(activeSaturation, targetSaturation, dt);
         activeHueSpeed = Mathf.Lerp(activeHueSpeed, targetHueSpeed, dt);
         activeBreatheSpeed = Mathf.Lerp(activeBreatheSpeed, targetBreatheSpeed, dt);
@@ -327,275 +495,9 @@ public class PsychedelicMushroomManager : MonoBehaviour
         ApplyStageVisuals();
     }
 
-    void OnDisable()
+    private void ReadStage(int index)
     {
-        RestoreBaselineVisualSettings();
-
-        if (cachedWaypointGuide != null)
-            cachedWaypointGuide.ClearAdditionalTargets();
-    }
-
-    private void CollectMushroomList()
-    {
-        if (!autoCollectChildMushrooms) return;
-
-        mushroomObjects.Clear();
-        for (int i = 0; i < transform.childCount; i++)
-        {
-            GameObject childObj = transform.GetChild(i).gameObject;
-            if (childObj != null)
-                mushroomObjects.Add(childObj);
-        }
-    }
-
-    private void SetAllMushroomsActive(bool active)
-    {
-        for (int i = 0; i < mushroomObjects.Count; i++)
-        {
-            if (mushroomObjects[i] != null)
-                mushroomObjects[i].SetActive(active);
-        }
-    }
-
-    private void PrepareMushroomAnchors()
-    {
-        mushroomAnchors.Clear();
-        for (int i = 0; i < mushroomObjects.Count; i++)
-        {
-            GameObject mush = mushroomObjects[i];
-            if (mush == null) continue;
-
-            Transform anchor = GetOrCreateWaypointAnchor(mush.transform);
-            mushroomAnchors[mush] = anchor;
-        }
-    }
-
-    private Transform GetOrCreateWaypointAnchor(Transform parentMushroom)
-    {
-        Transform existing = parentMushroom.Find("Waypoint_Anchor");
-        if (existing != null)
-        {
-            existing.localPosition = new Vector3(0f, waypointHeightOffset, 0f);
-            return existing;
-        }
-
-        GameObject anchorObj = new GameObject("Waypoint_Anchor");
-        anchorObj.transform.SetParent(parentMushroom, false);
-        anchorObj.transform.localPosition = new Vector3(0f, waypointHeightOffset, 0f);
-        return anchorObj.transform;
-    }
-
-    public void SyncActiveMushroomWaypoints()
-    {
-        if (cachedTaskManager == null)
-            cachedTaskManager = ResolveTaskManager();
-        if (cachedWaypointGuide == null)
-            cachedWaypointGuide = ResolveWaypointGuide();
-
-        bool isStepReached = (cachedTaskManager == null || targetStepIndex < 0) ||
-                             (!cachedTaskManager.IsTaskCompleted && cachedTaskManager.CurrentStepIndex == targetStepIndex);
-
-        bool shouldDisplayNow = enableWaypointGuide && showThroughWallGuide && !isAllCompleted && isStepReached;
-
-        Transform primaryAnchor = shouldDisplayNow ? GetPrimaryRemainingMushroomAnchor() : null;
-
-        if (cachedTaskManager != null && cachedTaskManager.taskProfiles != null)
-        {
-            for (int i = 0; i < cachedTaskManager.taskProfiles.Count; i++)
-            {
-                var profile = cachedTaskManager.taskProfiles[i];
-                if (profile != null && profile.defectId == shroomDefectId)
-                {
-                    if (profile.steps != null && targetStepIndex >= 0 && targetStepIndex < profile.steps.Count && profile.steps[targetStepIndex] != null)
-                    {
-                        profile.steps[targetStepIndex].waypointTarget = primaryAnchor;
-                        profile.steps[targetStepIndex].showThroughWallGuide = shouldDisplayNow && (primaryAnchor != null);
-                    }
-                    break;
-                }
-            }
-        }
-
-        if (cachedWaypointGuide != null)
-        {
-            if (shouldDisplayNow && showAllMushroomsSimultaneously)
-            {
-                CollectAllRemainingAnchors(activeAnchorBuffer);
-                cachedWaypointGuide.SetAdditionalTargets(activeAnchorBuffer);
-            }
-            else
-            {
-                cachedWaypointGuide.ClearAdditionalTargets();
-            }
-        }
-    }
-
-    private void CollectAllRemainingAnchors(List<Transform> results)
-    {
-        results.Clear();
-        for (int i = 0; i < mushroomObjects.Count; i++)
-        {
-            GameObject mush = mushroomObjects[i];
-            if (mush == null || !mush.activeSelf) continue;
-
-            if (!mushroomAnchors.TryGetValue(mush, out Transform anchor) || anchor == null)
-            {
-                anchor = GetOrCreateWaypointAnchor(mush.transform);
-                mushroomAnchors[mush] = anchor;
-            }
-            results.Add(anchor);
-        }
-    }
-
-    private Transform GetPrimaryRemainingMushroomAnchor()
-    {
-        GameObject bestMushroom = null;
-        float bestDistSqr = float.MaxValue;
-
-        Vector3 refPos = playerReference != null
-            ? playerReference.position
-            : (Camera.main != null ? Camera.main.transform.position : transform.position);
-
-        for (int i = 0; i < mushroomObjects.Count; i++)
-        {
-            GameObject mush = mushroomObjects[i];
-            if (mush == null || !mush.activeSelf) continue;
-
-            if (showAllMushroomsSimultaneously || !trackNearestMushroom)
-            {
-                bestMushroom = mush;
-                break;
-            }
-
-            float dSqr = (mush.transform.position - refPos).sqrMagnitude;
-            if (dSqr < bestDistSqr)
-            {
-                bestDistSqr = dSqr;
-                bestMushroom = mush;
-            }
-        }
-
-        if (bestMushroom == null) return null;
-
-        if (mushroomAnchors.TryGetValue(bestMushroom, out Transform cachedAnchor) && cachedAnchor != null)
-            return cachedAnchor;
-
-        Transform created = GetOrCreateWaypointAnchor(bestMushroom.transform);
-        mushroomAnchors[bestMushroom] = created;
-        return created;
-    }
-
-    private TaskManager ResolveTaskManager()
-    {
-        if (TaskManager.Instance != null) return TaskManager.Instance;
-
-        GameObject gm = GameObject.Find("GameManager");
-        if (gm != null)
-        {
-            TaskManager mgr = gm.GetComponent<TaskManager>();
-            if (mgr != null) return mgr;
-        }
-        return FindAnyObjectByType<TaskManager>(FindObjectsInactive.Include);
-    }
-
-    private TaskWaypointGuide ResolveWaypointGuide()
-    {
-        if (TaskWaypointGuide.Instance != null) return TaskWaypointGuide.Instance;
-
-        GameObject gm = GameObject.Find("GameManager");
-        if (gm != null)
-        {
-            TaskWaypointGuide guide = gm.GetComponent<TaskWaypointGuide>();
-            if (guide != null) return guide;
-        }
-        return FindAnyObjectByType<TaskWaypointGuide>(FindObjectsInactive.Include);
-    }
-
-    private void SetupMushroomsInteractable()
-    {
-        int interactableLayer = LayerMask.NameToLayer("Interactable");
-
-        for (int i = 0; i < mushroomObjects.Count; i++)
-        {
-            GameObject mush = mushroomObjects[i];
-            if (mush == null) continue;
-
-            if (interactableLayer != -1)
-                SetLayerRecursively(mush, interactableLayer);
-
-            if (!HasNonTriggerCollider(mush))
-            {
-                Bounds bounds = CalculateRendererBounds(mush);
-                SphereCollider sphere = mush.AddComponent<SphereCollider>();
-                sphere.isTrigger = false;
-                sphere.center = mush.transform.InverseTransformPoint(bounds.center);
-                float maxAxis = Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z));
-                sphere.radius = Mathf.Max(0.15f, (maxAxis * 0.5f) * colliderScaleMultiplier);
-            }
-
-            InteractableObject interactable = mush.GetComponent<InteractableObject>();
-            if (interactable == null)
-                interactable = mush.AddComponent<InteractableObject>();
-
-            interactable.isInteractable = true;
-            interactable.defaultPrompt = string.IsNullOrWhiteSpace(collectPromptText) ? "採集蘑菇" : collectPromptText;
-
-            if (interactable.onInteract == null)
-                interactable.onInteract = new UnityEvent();
-
-            GameObject capturedMush = mush;
-            interactable.onInteract.AddListener(() => CollectSingleMushroom(capturedMush));
-        }
-    }
-
-    public void CollectSingleMushroom(GameObject mushroom)
-    {
-        if (mushroom == null || !mushroom.activeSelf) return;
-
-        InteractableObject interactable = mushroom.GetComponent<InteractableObject>();
-        if (interactable != null)
-            interactable.SetInteractable(false);
-
-        mushroom.SetActive(false);
-        collectedCount++;
-
-        PlaySound(collectClip);
-        SyncActiveMushroomWaypoints();
-
-        MushroomStagePreset activePreset = AdvanceToStageForCount(collectedCount);
-
-        UpdateProgressUI();
-        PlaySound(stageUpClip);
-        onStageIncreased?.Invoke();
-
-        string stageName = activePreset != null ? activePreset.stageTitle : $"第 {collectedCount} 階段";
-        Debug.Log($"[PsychedelicMushroomManager] 已採集第 {collectedCount}/{totalRequiredCount} 朵蘑菇，進入「{stageName}」");
-
-        if (!isAllCompleted && totalRequiredCount > 0 && collectedCount >= totalRequiredCount)
-        {
-            isAllCompleted = true;
-            SyncActiveMushroomWaypoints();
-            HandleAllMushroomsCollected();
-            return;
-        }
-
-        if (activePreset != null && activePreset.stageDialogue != null && activePreset.stageDialogue.Count > 0)
-        {
-            TriggerDialogueSafe(activePreset.stageDialogue, null);
-        }
-    }
-
-    private MushroomStagePreset AdvanceToStageForCount(int count)
-    {
-        if (stagePresets == null || stagePresets.Count == 0)
-            return null;
-
-        int nextStage = Mathf.Clamp(count - 1, 0, stagePresets.Count - 1);
-        currentStageIndex = nextStage;
-
-        MushroomStagePreset preset = stagePresets[currentStageIndex];
-        if (preset == null) return null;
-
+        var preset = stagePresets[index];
         targetSaturation = preset.saturation;
         targetHueSpeed = preset.hueSpeed;
         targetBreatheSpeed = preset.breatheSpeed;
@@ -606,42 +508,6 @@ public class PsychedelicMushroomManager : MonoBehaviour
         targetLensScale = preset.lensScale;
         targetChromatic = preset.chromaticAberration;
         targetBloom = preset.bloomIntensity;
-
-        return preset;
-    }
-
-    private void HandleAllMushroomsCollected()
-    {
-        if (progressPromptText != null)
-            progressPromptText.text = $"已收集全部蘑菇（{collectedCount} / {totalRequiredCount}）";
-
-        if (onAllCollectedDialogue != null && onAllCollectedDialogue.Count > 0)
-        {
-            TriggerDialogueSafe(onAllCollectedDialogue, FinalizeTaskCompletion);
-        }
-        else
-        {
-            FinalizeTaskCompletion();
-        }
-    }
-
-    private void FinalizeTaskCompletion()
-    {
-        if (completeTaskOnAllCollected)
-        {
-            if (cachedTaskManager == null)
-                cachedTaskManager = ResolveTaskManager();
-
-            if (cachedTaskManager != null)
-            {
-                if (targetStepIndex >= 0)
-                    cachedTaskManager.CompleteSpecificStep(targetStepIndex);
-                else
-                    cachedTaskManager.CompleteCurrentStep();
-            }
-        }
-
-        onAllMushroomsCollected?.Invoke();
     }
 
     private void CacheBaselineVisualSettings()
@@ -651,15 +517,7 @@ public class PsychedelicMushroomManager : MonoBehaviour
             baseHueSpeed = visualEffectManager.shroomHueSpeed;
             baseBreatheSpeed = visualEffectManager.shroomBreatheSpeed;
 
-            fovAmplitudeField = typeof(VisualEffectManager).GetField(
-                "shroomFovAmplitude",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
-            );
-            if (fovAmplitudeField != null && fovAmplitudeField.FieldType == typeof(float))
-            {
-                baseFovAmplitude = (float)fovAmplitudeField.GetValue(visualEffectManager);
-            }
-
+            baseFovAmplitude = visualEffectManager.shroomFovAmplitude;
             hasCachedBaseVfx = true;
         }
 
@@ -719,12 +577,14 @@ public class PsychedelicMushroomManager : MonoBehaviour
 
             if (profile.TryGet(out shroomChromatic))
             {
+                origChromaticOverride = shroomChromatic.intensity.overrideState;
                 origChromatic = shroomChromatic.intensity.value;
                 shroomChromatic.intensity.overrideState = true;
             }
 
             if (profile.TryGet(out shroomBloom))
             {
+                origBloomOverride = shroomBloom.intensity.overrideState;
                 origBloom = shroomBloom.intensity.value;
                 shroomBloom.intensity.overrideState = true;
             }
@@ -751,16 +611,14 @@ public class PsychedelicMushroomManager : MonoBehaviour
             visualEffectManager.shroomHueSpeed = activeHueSpeed;
             visualEffectManager.shroomBreatheSpeed = activeBreatheSpeed;
 
-            if (fovAmplitudeField != null)
-            {
-                fovAmplitudeField.SetValue(visualEffectManager, activeFovAmplitude);
-            }
+            visualEffectManager.shroomFovAmplitude = activeFovAmplitude;
         }
 
         // 套用視覺殘影（優先使用專屬 RenderGraph 殘影著色器；若尚未加入 Renderer 則自動啟用 URP MotionBlur 備援）
-        bool enableAfterimage = activeAfterimage > 0.01f;
+        float persistence = activeAfterimage * visualEffectManager.GalleryWeight;
+        bool enableAfterimage = persistence > 0.01f;
         VisualAfterimageRenderFeature.isGlobalActive = enableAfterimage;
-        VisualAfterimageRenderFeature.trailIntensity = activeAfterimage;
+        VisualAfterimageRenderFeature.trailIntensity = persistence;
         VisualAfterimageRenderFeature.chromaticTrail = activeChromatic;
 
         if (hasCachedVolumeOverrides)
@@ -777,11 +635,11 @@ public class PsychedelicMushroomManager : MonoBehaviour
 
             if (shroomDistortion != null)
             {
-                float wavePulse = Mathf.Sin(Time.time * activeBreatheSpeed) * activeDistortionWave;
+                float wavePulse = Mathf.Sin(visualEffectManager.BreathPhase) * activeDistortionWave;
                 shroomDistortion.intensity.value = Mathf.Clamp(activeDistortionIntensity + wavePulse, -1f, 1f);
                 shroomDistortion.scale.value = activeLensScale;
 
-                float axisWarp = Mathf.Sin(Time.time * (activeBreatheSpeed * 0.75f)) * (activeDistortionWave * 1.4f);
+                float axisWarp = Mathf.Sin(visualEffectManager.BreathPhase * .75f) * (activeDistortionWave * 1.4f);
                 shroomDistortion.xMultiplier.value = Mathf.Clamp(1f + axisWarp, 0.4f, 1.5f);
                 shroomDistortion.yMultiplier.value = Mathf.Clamp(1f - axisWarp, 0.4f, 1.5f);
             }
@@ -804,10 +662,7 @@ public class PsychedelicMushroomManager : MonoBehaviour
             visualEffectManager.shroomHueSpeed = baseHueSpeed;
             visualEffectManager.shroomBreatheSpeed = baseBreatheSpeed;
 
-            if (fovAmplitudeField != null)
-            {
-                fovAmplitudeField.SetValue(visualEffectManager, baseFovAmplitude);
-            }
+            visualEffectManager.shroomFovAmplitude = baseFovAmplitude;
         }
 
         if (hasCachedVolumeOverrides)
@@ -838,86 +693,17 @@ public class PsychedelicMushroomManager : MonoBehaviour
             }
 
             if (shroomChromatic != null)
+            {
                 shroomChromatic.intensity.value = origChromatic;
+                shroomChromatic.intensity.overrideState = origChromaticOverride;
+            }
 
             if (shroomBloom != null)
+            {
                 shroomBloom.intensity.value = origBloom;
+                shroomBloom.intensity.overrideState = origBloomOverride;
+            }
         }
     }
 
-    private void TriggerDialogueSafe(List<DialogueLine> lines, System.Action onComplete)
-    {
-        DialogueManager dlgMgr = DialogueManager.Instance != null
-            ? DialogueManager.Instance
-            : FindAnyObjectByType<DialogueManager>(FindObjectsInactive.Include);
-
-        if (dlgMgr != null && !DialogueManager.IsDialogueOpen)
-            dlgMgr.StartDialogue(lines, onComplete);
-        else
-            onComplete?.Invoke();
-    }
-
-    private void UpdateProgressUI()
-    {
-        if (progressPromptText == null) return;
-
-        if (currentStageIndex >= 0 && stagePresets != null && currentStageIndex < stagePresets.Count && stagePresets[currentStageIndex] != null)
-        {
-            string title = stagePresets[currentStageIndex].stageTitle;
-            progressPromptText.text = $"【{title}】已採集蘑菇：{collectedCount} / {totalRequiredCount}";
-        }
-        else
-        {
-            progressPromptText.text = $"已採集蘑菇：{collectedCount} / {totalRequiredCount}";
-        }
-    }
-
-    private void PlaySound(AudioClip clip)
-    {
-        if (audioSource != null && clip != null)
-            audioSource.PlayOneShot(clip);
-    }
-
-    private bool HasNonTriggerCollider(GameObject root)
-    {
-        Collider[] cols = root.GetComponentsInChildren<Collider>(true);
-        for (int i = 0; i < cols.Length; i++)
-        {
-            if (cols[i] != null && cols[i].enabled && !cols[i].isTrigger)
-                return true;
-        }
-        return false;
-    }
-
-    private void SetLayerRecursively(GameObject obj, int layer)
-    {
-        obj.layer = layer;
-        foreach (Transform child in obj.transform)
-            SetLayerRecursively(child.gameObject, layer);
-    }
-
-    private Bounds CalculateRendererBounds(GameObject root)
-    {
-        Renderer[] renderers = root.GetComponentsInChildren<Renderer>();
-        if (renderers.Length == 0)
-            return new Bounds(root.transform.position + Vector3.up * 0.2f, Vector3.one * 0.4f);
-
-        Bounds b = renderers[0].bounds;
-        for (int i = 1; i < renderers.Length; i++)
-            b.Encapsulate(renderers[i].bounds);
-        return b;
-    }
-
-    void OnDrawGizmosSelected()
-    {
-        Gizmos.color = new Color(1f, 0.85f, 0.2f, 0.9f);
-        for (int i = 0; i < transform.childCount; i++)
-        {
-            Transform child = transform.GetChild(i);
-            if (child == null) continue;
-            Vector3 anchorPos = child.TransformPoint(new Vector3(0f, waypointHeightOffset, 0f));
-            Gizmos.DrawLine(child.position, anchorPos);
-            Gizmos.DrawWireSphere(anchorPos, 0.14f);
-        }
-    }
 }

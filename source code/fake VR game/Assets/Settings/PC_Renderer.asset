@@ -44,7 +44,8 @@ MonoBehaviour:
   m_RendererFeatures:
   - {fileID: 7833122117494664109}
   - {fileID: -2732178364260719850}
-  m_RendererFeatureMap: ad6b866f10d7b46c16633bdf405a15dal
+  - {fileID: 3487523916996490534}
+  m_RendererFeatureMap: ad6b866f10d7b46c16633bdf405a15da2635415a862c6630l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3

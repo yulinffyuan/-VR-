@@ -72,7 +72,10 @@ public class KineticStripeDisplay : MonoBehaviour
     private bool lastRenderedPaused = false;
     private float lastRenderedStepCycles = -999f;
 
-    public int CurrentFrameIndex => totalFrameIndex;
+    internal float motionSampleHz;
+    private float nextSample;
+    public int CurrentFrameIndex => motionSampleHz > 0 && lastRenderedFrame >= 0
+        ? lastRenderedFrame : totalFrameIndex;
     public float FrameTimer => frameTimer;
     public float FrameDurationSeconds => 1f / Mathf.Clamp(playbackFPS, 5f, 10f);
     public bool IsPaused => isPaused;
@@ -155,7 +158,9 @@ public class KineticStripeDisplay : MonoBehaviour
                             enableBipolarInversionPair != lastRenderedBipolar ||
                             isPaused != lastRenderedPaused;
 
-        RenderStimulusTexture(force: paramChanged);
+        if (paramChanged || motionSampleHz <= 0 ||
+            AkinetopsiaMode.Due(Time.time, motionSampleHz, ref nextSample))
+            RenderStimulusTexture(force: paramChanged);
     }
 
     public void GetSequenceFrameState(int absFrame, out int rightDisplacementStep, out bool isBipolarInverted)

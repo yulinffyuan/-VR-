@@ -176,7 +176,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\u81F4\u5E7B\u8611\u83C7"
+  m_text: LSD
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: dd353b354778eeb48873ba9526bb6adc, type: 2}
   m_sharedMaterial: {fileID: -1265363782682973233, guid: dd353b354778eeb48873ba9526bb6adc, type: 2}

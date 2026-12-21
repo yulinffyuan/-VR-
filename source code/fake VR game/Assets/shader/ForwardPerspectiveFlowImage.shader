@@ -2,6 +2,7 @@ Shader "ChatGPT/Forward Perspective Flow Image"
 {
     Properties
     {
+        [HideInInspector] _MotionSampleHz ("Motion Sample Hz", Float) = 0
         _BaseMap ("Hallway Image", 2D) = "white" {}
         _BaseColor ("Image Tint", Color) = (1, 1, 1, 1)
         _FocusUV ("Fallback Focus UV", Vector) = (0.5, 0.52, 0, 0)
@@ -42,6 +43,7 @@ Shader "ChatGPT/Forward Perspective Flow Image"
                 float _FlowIntensity;
                 float _FlowSpeed;
                 float _BlurRadius;
+                float _MotionSampleHz;
             CBUFFER_END
 
             struct Attributes
@@ -79,7 +81,9 @@ Shader "ChatGPT/Forward Perspective Flow Image"
                 // Keep the source UV fixed. Blend only samples behind each pixel along
                 // the radial motion vector, back toward the vanishing point.
                 float outsideOrigin = smoothstep(_OriginRadius - ringAA, _OriginRadius + ringAA, imageRadius);
-                float pulse = 0.5 + 0.5 * sin(_Time.y * _FlowSpeed * 6.28318530718);
+                float clock = _Time.y;
+                if (_MotionSampleHz > 0) clock = floor(clock * _MotionSampleHz) / _MotionSampleHz;
+                float pulse = 0.5 + 0.5 * sin(clock * _FlowSpeed * 6.28318530718);
                 float blurAmount = _BlurRadius * lerp(0.2, 1.0, pulse) * _FlowIntensity * outsideOrigin;
                 float2 radialUV = normalize(focusVector + float2(1e-6, 1e-6)) * float2(1.0 / max(_ImageAspect, 0.01), 1.0);
 
