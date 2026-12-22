@@ -112,6 +112,8 @@ public class TaskManager : MonoBehaviour
         // 舊座位與觸發區在 Awake 綁定完成後，才建立本局專屬任務與導引點。
         RiddochTask = defectId == RiddochModeController.Mode ? GetComponent<RiddochTaskController>() : null;
         if (RiddochTask) activeProfile = RiddochTask.CreateProfile();
+        else if (defectId == HomonymousHemianopiaController.Mode)
+            activeProfile = GetComponent<HemianopiaTaskController>()?.CreateProfile();
         else if (defectId == SimultanagnosiaController.Mode)
             activeProfile = GetComponent<SimultanagnosiaTaskController>()?.CreateProfile();
         else if (defectId == VisualEffectManager.GroupDefectId)
@@ -125,7 +127,6 @@ public class TaskManager : MonoBehaviour
         if (activeProfile == null)
         {
             RefreshPanelVisibility();
-            if (defectId == HomonymousHemianopiaController.Mode) return; // 僅開放自由體驗
             Debug.LogWarning($"[TaskManager] 找不到 defectId = {defectId} 的任務配置，已隱藏任務面板。");
             return;
         }
@@ -166,13 +167,20 @@ public class TaskManager : MonoBehaviour
     public void CompleteCurrentStep()
     {
         // 下列情境由專屬控制器推進，通用展品和舊觸發器不能跳過對話。
-        if (activeProfile?.defectId == SimultanagnosiaController.Mode ||
+        if (activeProfile?.defectId == HomonymousHemianopiaController.Mode ||
+            activeProfile?.defectId == SimultanagnosiaController.Mode ||
             activeProfile?.defectId == RiddochModeController.Mode ||
             activeProfile?.defectId == AkinetopsiaMode.Mode ||
             activeProfile?.defectId == PsychedelicMushroomManager.Mode ||
             activeProfile?.defectId == VisualEffectManager.PsychosisDefectId ||
             activeProfile?.defectId == VisualEffectManager.GroupDefectId) return;
         AdvanceStep();
+    }
+
+    internal void CompleteHemianopiaStep(int expectedStep)
+    {
+        if (activeProfile?.defectId == HomonymousHemianopiaController.Mode && CurrentStepIndex == expectedStep)
+            AdvanceStep();
     }
 
     internal void CompleteSurveyStep(int expectedStep)

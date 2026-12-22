@@ -122185,6 +122185,7 @@ GameObject:
   - component: {fileID: 1468043971}
   - component: {fileID: 1468043972}
   - component: {fileID: 1468043973}
+  - component: {fileID: 1468043974}
   m_Layer: 0
   m_Name: Gamemanger
   m_TagString: Untagged
@@ -123384,6 +123385,147 @@ MonoBehaviour:
     talkAnimIndex: 0
     animTrigger: IsTalking
     silentReaction: 
+--- !u!114 &1468043974
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1468043966}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdf154dcb7a64a09bb81b9fce56c9ea8, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::HemianopiaTaskController
+  receptionist: {fileID: 726608005}
+  counterGuide: {fileID: 207289728}
+  playerRoot: {fileID: 2116574001}
+  entrance: {fileID: 132222687}
+  classroom: {fileID: 763997346}
+  vision: {fileID: 2063282920}
+  view: {fileID: 330585545}
+  taskFont: {fileID: 11400000, guid: 16df8cf32d9d2994b8c48beddcb6387f, type: 2}
+  title: "上課要遲到了！"
+  meet: "與櫃台女孩交談"
+  findRoom: "前往走廊旁的教室"
+  findSeat: "找到自己的座位"
+  counterPrompt: "與櫃台女孩交談"
+  deskPrompt: "確認座位"
+  plateText: "我的座位"
+  seatHint: "找找桌上的白色座位牌。"
+  corridorGuide: {x: -28.5, y: 1.4, z: -19.6}
+  corridorHalfWidth: 2.8
+  hallwayEntryMargin: 1.5
+  entranceHalfWidth: 2.4
+  entryDepth: 0.65
+  entranceGuideHeight: 1.25
+  overshootDistance: 4
+  turnBackDelay: 6
+  roomGuideDelay: 25
+  seatReminderDelay: 12
+  seatGuideDelay: 25
+  minimumSideAngle: 15
+  minimumDoorDistance: 4
+  seatSeed: 0
+  plateWidth: 0.64
+  plateLift: 0.04
+  plateColor: {r: 1, g: 1, b: 1, a: 1}
+  lettering: {r: 0.06, g: 0.16, b: 0.23, a: 1}
+  facePlayer: 1
+  repeat: []
+  invitation:
+  - speakerName: "櫃台女孩"
+    content: "咦？你怎麼還在這裡？"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: "thinking"
+    silentReaction: ""
+  - speakerName: "你"
+    content: "嗯？怎麼了？"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
+  - speakerName: "櫃台女孩"
+    content: "今天的課不是改到走廊那邊的教室了嗎？"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: "IsTalking"
+    silentReaction: ""
+  - speakerName: "櫃台女孩"
+    content: "大家都已經過去了喔！"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: "IsTalking2"
+    silentReaction: ""
+  - speakerName: "你"
+    content: "真的假的！我完全不知道……"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
+  - speakerName: "櫃台女孩"
+    content: "你的位子上有放座位牌，快去吧！"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: "IsTalking"
+    silentReaction: ""
+  missedDoor:
+  - speakerName: "內心獨白"
+    content: "咦……教室在哪裡？"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
+  turnBack:
+  - speakerName: "內心獨白"
+    content: "剛剛是不是走過頭了……再回去看看好了。"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
+  seatReminder:
+  - speakerName: "內心獨白"
+    content: "奇怪……我記得還有幾排沒看過吧？"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
+  finish:
+  - speakerName: "你"
+    content: "啊，找到了！"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
+  - speakerName: "你"
+    content: "還好，老師還沒來……"
+    voiceClip: {fileID: 0}
+    paranoidContent: ""
+    facePlayerMode: 0
+    talkAnimIndex: 0
+    animTrigger: ""
+    silentReaction: ""
 --- !u!1001 &1469690049
 PrefabInstance:
   m_ObjectHideFlags: 0
