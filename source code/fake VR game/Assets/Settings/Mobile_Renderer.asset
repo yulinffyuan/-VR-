@@ -64,7 +64,8 @@ MonoBehaviour:
   - {fileID: -3288755822441523739}
   - {fileID: -5097779653271960328}
   - {fileID: 3837409127879234042}
-  m_RendererFeatureMap: 0d6efb602118993cfec9ac6f2dd1ed5fe515600a01fe5bd2f8c4821f6a0c41b9fa51153545374135l
+  - {fileID: 3837409127879234142}
+  m_RendererFeatureMap: 0d6efb602118993cfec9ac6f2dd1ed5fe515600a01fe5bd2f8c4821f6a0c41b9fa511535453741355e52153545374135l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -189,3 +190,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RiddochRenderFeature
   m_Active: 1
   shader: {fileID: 4800000, guid: 04b6f7b5886049519bf070a8dc079b90, type: 3}
+--- !u!114 &3837409127879234142
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c15dd82e791542b8b523118299f91512, type: 3}
+  m_Name: SimultanagnosiaRenderFeature
+  m_EditorClassIdentifier: Assembly-CSharp::SimultanagnosiaRenderFeature
+  m_Active: 1
+  shader: {fileID: 4800000, guid: 155cac2afc834695a8a9cad7f2efde12, type: 3}

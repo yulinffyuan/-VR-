@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.Animations;
@@ -144,6 +145,7 @@ public sealed class RiddochTaskController : MonoBehaviour
     {
         if (bound) return;
         bound = true;
+        ApplyTaskFont();
         friend.RuntimeInteraction = TalkToFriend;
         partner.RuntimeInteraction = TalkToPartner;
         friend.SetRuntimePrompt(talkPrompt);
@@ -154,6 +156,33 @@ public sealed class RiddochTaskController : MonoBehaviour
         originalFacing = pitcher.facePlayerWhenApproaching;
         originalRadius = pitcher.noticeRadius;
         ShortenRoute();
+    }
+
+    // 只在里多克任務綁定時替換場景內的文字，避免改動其他模式共用的字型資產。
+    private void ApplyTaskFont()
+    {
+        var font = Resources.Load<TMP_FontAsset>("RiddochTaskTC");
+        if (!font) return;
+
+        void Apply(TMP_Text label)
+        {
+            if (label) label.font = font;
+        }
+
+        if (tasks.panelCanvasGroup)
+            foreach (var label in tasks.panelCanvasGroup.GetComponentsInChildren<TMP_Text>(true))
+                Apply(label);
+
+        var dialogue = DialogueManager.Instance;
+        if (dialogue)
+        {
+            Apply(dialogue.speakerNameText);
+            Apply(dialogue.dialogueBodyText);
+            Apply(dialogue.continueHintText);
+        }
+        Apply(gaze.promptActionText);
+        Apply(gaze.keyIconText);
+        Apply(challenge.statusPromptText);
     }
 
     private void ShortenRoute()

@@ -905,6 +905,7 @@ public class ClassroomDeskRandomizer : MonoBehaviour
 #endif
         instance.name = objName;
         spawnedDesks.Add(instance);
+        if (!isEditorPreview) SimultanagnosiaController.RequestRefresh();
         return instance;
     }
 

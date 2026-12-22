@@ -27,6 +27,14 @@ public class VisualEffectManager : MonoBehaviour
     [SerializeField] private RiddochModeController riddoch;
     private bool riddochActive;
 
+    [Header("同時失認症｜模式 12")]
+    [SerializeField] private SimultanagnosiaController simultanagnosia;
+    private bool simultanagnosiaActive;
+
+    [Header("同側偏盲｜模式 13")]
+    [SerializeField] private HomonymousHemianopiaController hemianopia;
+    private bool hemianopiaActive;
+
     [Header("大麻模式")]
     [SerializeField] private CannabisPerceptionController cannabis;
 
@@ -118,6 +126,8 @@ public class VisualEffectManager : MonoBehaviour
     {
         RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
         if (riddochActive && riddoch) riddoch.enabled = true;
+        if (simultanagnosiaActive && simultanagnosia) simultanagnosia.enabled = true;
+        if (hemianopiaActive && hemianopia) hemianopia.enabled = true;
     }
 
     void Start()
@@ -174,6 +184,14 @@ public class VisualEffectManager : MonoBehaviour
                 isShroomsActive = true;
                 if (shroomsVolume) shroomsVolume.weight = GalleryWeight;
                 break;
+            case HomonymousHemianopiaController.Mode:
+                hemianopiaActive = true;
+                if (hemianopia) hemianopia.enabled = true;
+                break;
+            case SimultanagnosiaController.Mode:
+                simultanagnosiaActive = true;
+                if (simultanagnosia) simultanagnosia.enabled = true;
+                break;
             case RiddochModeController.Mode:
                 riddochActive = true;
                 if (riddoch) riddoch.enabled = true;
@@ -205,6 +223,8 @@ public class VisualEffectManager : MonoBehaviour
     void OnDisable()
     {
         if (riddoch) riddoch.enabled = false;
+        if (simultanagnosia) simultanagnosia.enabled = false;
+        if (hemianopia) hemianopia.enabled = false;
         if (cannabis) cannabis.enabled = false;
         RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
         hyperopiaWeight = 0f;
@@ -471,7 +491,11 @@ public class VisualEffectManager : MonoBehaviour
     public void ResetAllEffects()
     {
         riddochActive = false;
+        simultanagnosiaActive = false;
+        hemianopiaActive = false;
         if (riddoch) riddoch.enabled = false;
+        if (simultanagnosia) simultanagnosia.enabled = false;
+        if (hemianopia) hemianopia.enabled = false;
         isColorBlindActive = false;
         isMyopiaActive = false;
         isMigraineActive = false;

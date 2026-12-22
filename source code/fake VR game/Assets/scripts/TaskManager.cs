@@ -30,7 +30,7 @@ public class TaskStepData
 [System.Serializable]
 public class DefectTaskProfile
 {
-    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 LSD、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症、11 里多克現象）")]
+    [Tooltip("對應 SelectedDefect 編號（0 正常、1 色盲、2 近視、3 偏頭痛、4 大麻、5 遠視、6 LSD、7 運動盲、8 黃斑部、9 被害妄想、10 思覺失調症、11 里多克現象、12 同時失認症、13 同側偏盲）")]
     public int defectId;
     public string modeDisplayName;
     public string taskTitle;
@@ -112,6 +112,8 @@ public class TaskManager : MonoBehaviour
         // 舊座位與觸發區在 Awake 綁定完成後，才建立本局專屬任務與導引點。
         RiddochTask = defectId == RiddochModeController.Mode ? GetComponent<RiddochTaskController>() : null;
         if (RiddochTask) activeProfile = RiddochTask.CreateProfile();
+        else if (defectId == SimultanagnosiaController.Mode)
+            activeProfile = GetComponent<SimultanagnosiaTaskController>()?.CreateProfile();
         else if (defectId == VisualEffectManager.GroupDefectId)
         {
             var group = GetComponent<ParanoidGroupTaskController>();
@@ -123,6 +125,7 @@ public class TaskManager : MonoBehaviour
         if (activeProfile == null)
         {
             RefreshPanelVisibility();
+            if (defectId == HomonymousHemianopiaController.Mode) return; // 僅開放自由體驗
             Debug.LogWarning($"[TaskManager] 找不到 defectId = {defectId} 的任務配置，已隱藏任務面板。");
             return;
         }
@@ -139,7 +142,7 @@ public class TaskManager : MonoBehaviour
     public void RefreshPanelVisibility()
     {
         if (panelCanvasGroup != null)
-            panelCanvasGroup.alpha = activeProfile != null && !(RiddochTask && isTaskCompleted) && !DialogueManager.IsDialogueOpen ? 1f : 0f;
+            panelCanvasGroup.alpha = activeProfile != null && !DialogueManager.IsDialogueOpen ? 1f : 0f;
     }
 
     private void ActivateStep(int index)
@@ -163,12 +166,19 @@ public class TaskManager : MonoBehaviour
     public void CompleteCurrentStep()
     {
         // 下列情境由專屬控制器推進，通用展品和舊觸發器不能跳過對話。
-        if (activeProfile?.defectId == RiddochModeController.Mode ||
+        if (activeProfile?.defectId == SimultanagnosiaController.Mode ||
+            activeProfile?.defectId == RiddochModeController.Mode ||
             activeProfile?.defectId == AkinetopsiaMode.Mode ||
             activeProfile?.defectId == PsychedelicMushroomManager.Mode ||
             activeProfile?.defectId == VisualEffectManager.PsychosisDefectId ||
             activeProfile?.defectId == VisualEffectManager.GroupDefectId) return;
         AdvanceStep();
+    }
+
+    internal void CompleteSurveyStep(int expectedStep)
+    {
+        if (activeProfile?.defectId == SimultanagnosiaController.Mode && CurrentStepIndex == expectedStep)
+            AdvanceStep();
     }
 
     internal void CompleteRiddochStep(int expectedStep)
