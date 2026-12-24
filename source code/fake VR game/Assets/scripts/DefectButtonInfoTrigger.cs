@@ -33,4 +33,14 @@ public class DefectButtonInfoTrigger : MonoBehaviour, ISelectHandler, IPointerEn
             infoPanel.ShowInfo(infoData, buttonRect);
         }
     }
+
+#if UNITY_EDITOR
+    void OnValidate()
+    {
+        if (Application.isPlaying && infoPanel != null)
+        {
+            infoPanel.RequestMediaLayoutRefresh(infoData);
+        }
+    }
+#endif
 }

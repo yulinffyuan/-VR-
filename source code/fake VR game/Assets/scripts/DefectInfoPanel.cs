@@ -14,6 +14,13 @@ public enum DefectMediaType
     Video
 }
 
+public enum DefectMediaAlignment
+{
+    Center = 0,
+    Left = 1,
+    Right = 2
+}
+
 [System.Serializable]
 public class DefectMediaItem
 {
@@ -25,6 +32,16 @@ public class DefectMediaItem
     public string webGLVideoUrl;
     [Tooltip("選填：顯示在此圖片或影片下方的簡短圖說")]
     public string caption;
+
+    [Header("個別尺寸設定（0 = 沿用浮動視窗預設）")]
+    [Tooltip("此圖片／影片的寬度比例（0 = 沿用浮動視窗預設；0.1 ~ 1.0 = 佔浮窗內容寬度的比例，會自動維持原長寬比）")]
+    [Range(0f, 1f)]
+    public float widthScale = 0f;
+    [Tooltip("單獨覆蓋此項目的最大顯示高度上限（像素；0 = 沿用浮動視窗預設，調大可放大顯示）")]
+    [Min(0f)]
+    public float maxHeight = 0f;
+    [Tooltip("進階：直接指定像素寬高（任一邊填 0 則依原長寬比自動計算；若寬度超過浮窗會自動等比縮小避免超出視窗）")]
+    public Vector2 fixedSize = Vector2.zero;
 }
 
 [System.Serializable]
@@ -63,8 +80,13 @@ public class DefectInfoPanel : MonoBehaviour
         public AudioSource audioSource;
         public RenderTexture renderTexture;
         public TextMeshProUGUI captionText;
+        public RectTransform zoomBadgeRect;
         public TextMeshProUGUI zoomBadgeText;
         public MediaSlotClickHandler clickHandler;
+        public DefectMediaItem currentItem;
+        public bool isVideo;
+        public float aspectRatio = 16f / 9f;
+        public int mediaIndex = -1;
         public int playbackGeneration;
         public bool mutedByAutoplayPolicy;
         public Coroutine autoplayWatchdog;
@@ -128,8 +150,17 @@ public class DefectInfoPanel : MonoBehaviour
     [Header("多媒體展示設定")]
     [Tooltip("若有舊版單一 MediaContainer 可拖入，啟動時會自動隱藏改由多媒體清單接管")]
     public GameObject legacyMediaContainer;
-    [Tooltip("單張圖片/影片的最大顯示高度上限")]
+    [Tooltip("單張圖片／影片的預設最大顯示高度上限（像素）")]
+    [Min(40f)]
     public float maxMediaHeight = 360f;
+    [Tooltip("影片專用的預設最大高度上限（像素；0 = 跟隨上方的 Max Media Height）")]
+    [Min(0f)]
+    public float defaultVideoMaxHeight = 0f;
+    [Tooltip("圖片／影片的預設寬度比例（相對於浮窗內容寬度，0.2 ~ 1.0）")]
+    [Range(0.2f, 1f)]
+    public float defaultMediaWidthScale = 1f;
+    [Tooltip("當圖片／影片寬度小於浮窗時的水平對齊方式")]
+    public DefectMediaAlignment mediaAlignment = DefectMediaAlignment.Center;
     [Tooltip("左右內距總和 (例如 Left 20 + Right 20 = 40)，用於計算精準長寬比")]
     public float horizontalPadding = 40f;
     [Tooltip("浮動視窗影片播放音量（0 = 靜音，1 = 原音量）")]
@@ -170,6 +201,12 @@ public class DefectInfoPanel : MonoBehaviour
     private readonly List<MediaSlotInstance> mediaPool = new List<MediaSlotInstance>();
     private readonly List<DefectMediaLightbox.MediaEntry> activeMediaEntries = new List<DefectMediaLightbox.MediaEntry>();
     private DefectMediaLightbox mediaLightbox;
+    private DefectInfoData currentInfoData;
+    private RectTransform currentTargetButton;
+    private float currentFinalWidth;
+    private float currentContentWidth;
+    private float currentClampedMaxHeight;
+    private bool pendingMediaLayoutRefresh;
 
     // 直接以局部像素控制捲動位置（0 = 最頂端，maxScrollY = 最底端），徹底避開 WorldSpace 畫布下 ScrollRect 的浮點數回彈問題
     private float targetScrollY = 0f;
@@ -219,6 +256,23 @@ public class DefectInfoPanel : MonoBehaviour
         StopAllMediaVideos();
     }
 
+#if UNITY_EDITOR
+    void OnValidate()
+    {
+        if (Application.isPlaying && currentInfoData != null)
+        {
+            pendingMediaLayoutRefresh = true;
+        }
+    }
+#endif
+
+    public void RequestMediaLayoutRefresh(DefectInfoData sourceData = null)
+    {
+        if (currentInfoData == null) return;
+        if (sourceData != null && !ReferenceEquals(sourceData, currentInfoData)) return;
+        pendingMediaLayoutRefresh = true;
+    }
+
     void OnDestroy()
     {
         if (closeButton != null) closeButton.onClick.RemoveListener(HideInfo);
@@ -236,6 +290,12 @@ public class DefectInfoPanel : MonoBehaviour
     void Update()
     {
         TrackBrowserUserGesture();
+
+        if (pendingMediaLayoutRefresh)
+        {
+            pendingMediaLayoutRefresh = false;
+            RefreshActiveMediaLayout();
+        }
 
         // 放大檢視燈箱開啟中（或本幀剛關閉）時，暫停底層浮窗的 Esc 關閉與捲動操作
         if (mediaLightbox != null && (mediaLightbox.IsOpen || mediaLightbox.LastClosedFrame == Time.frameCount))
@@ -402,6 +462,9 @@ public class DefectInfoPanel : MonoBehaviour
         if (mediaLightbox != null && mediaLightbox.IsOpen)
             mediaLightbox.Close();
         StopAllMediaVideos();
+        currentInfoData = null;
+        currentTargetButton = null;
+        pendingMediaLayoutRefresh = false;
         if (animCoroutine != null) StopCoroutine(animCoroutine);
         canvasGroup.alpha = 0f;
         canvasGroup.blocksRaycasts = false;
@@ -533,9 +596,26 @@ public class DefectInfoPanel : MonoBehaviour
     {
         if (slot == null || vp == null || !slot.rootObj.activeInHierarchy) return;
 
-        if (vp.width > 0 && vp.height > 0 && slot.videoFitter != null)
+        if (vp.width > 0 && vp.height > 0)
         {
-            slot.videoFitter.aspectRatio = Mathf.Max(0.2f, (float)vp.width / vp.height);
+            float preparedAspect = Mathf.Max(0.2f, (float)vp.width / vp.height);
+            bool aspectChanged = Mathf.Abs(slot.aspectRatio - preparedAspect) > 0.01f;
+            slot.aspectRatio = preparedAspect;
+
+            if (slot.videoFitter != null)
+                slot.videoFitter.aspectRatio = preparedAspect;
+
+            if (slot.mediaIndex >= 0 && slot.mediaIndex < activeMediaEntries.Count)
+            {
+                DefectMediaLightbox.MediaEntry entry = activeMediaEntries[slot.mediaIndex];
+                entry.aspectRatio = preparedAspect;
+                activeMediaEntries[slot.mediaIndex] = entry;
+            }
+
+            if (aspectChanged && currentContentWidth > 1f)
+            {
+                pendingMediaLayoutRefresh = true;
+            }
         }
 
         if (slot.videoView != null && slot.renderTexture != null)
@@ -731,11 +811,16 @@ public class DefectInfoPanel : MonoBehaviour
         if (availableW < minSideWidth) finalWidth = Mathf.Max(80f, availableW);
 
         // 3. 依當前寬度建立並更新所有多媒體項目
-        UpdateMultipleMediaDisplays(data, finalWidth - horizontalPadding);
+        currentInfoData = data;
+        currentTargetButton = targetButton;
+        currentFinalWidth = finalWidth;
+        currentContentWidth = Mathf.Max(80f, finalWidth - horizontalPadding);
+        UpdateMultipleMediaDisplays(data, currentContentWidth);
 
         // 4. 計算並限制外框總高度
         float maxScreenHeight = Mathf.Max(150f, maxY - minY);
         float clampedMaxH = Mathf.Min(maxHeight, maxScreenHeight);
+        currentClampedMaxHeight = clampedMaxH;
         float finalHeight = ApplyWidthAndGetClampedHeight(finalWidth, clampedMaxH);
 
         float targetX = placeTowardMaxX
@@ -860,31 +945,12 @@ public class DefectInfoPanel : MonoBehaviour
                 slot.imageFitter.aspectRatio = aspect;
             }
 
-            float idealMediaHeight = safeWidth / aspect;
-            float finalMediaHeight = Mathf.Min(idealMediaHeight, maxMediaHeight);
+            slot.currentItem = item;
+            slot.isVideo = useVideo;
+            slot.aspectRatio = aspect;
+            slot.mediaIndex = i;
 
-            bool hasCaption = !string.IsNullOrWhiteSpace(item.caption);
-            float captionHeight = 0f;
-
-            if (hasCaption)
-            {
-                slot.captionText.gameObject.SetActive(true);
-                slot.captionText.text = item.caption;
-                slot.captionText.ForceMeshUpdate();
-                captionHeight = slot.captionText.GetPreferredValues(safeWidth, 0f).y + 8f;
-
-                slot.mediaFrameRect.offsetMin = new Vector2(0f, captionHeight);
-                slot.mediaFrameRect.offsetMax = Vector2.zero;
-                slot.captionText.rectTransform.sizeDelta = new Vector2(0f, captionHeight);
-            }
-            else
-            {
-                slot.captionText.gameObject.SetActive(false);
-                slot.mediaFrameRect.offsetMin = Vector2.zero;
-                slot.mediaFrameRect.offsetMax = Vector2.zero;
-            }
-
-            slot.layoutElement.preferredHeight = finalMediaHeight + captionHeight;
+            ApplySlotLayout(slot, safeWidth);
 
             if (slot.zoomBadgeText != null)
             {
@@ -903,6 +969,222 @@ public class DefectInfoPanel : MonoBehaviour
                 aspectRatio = aspect,
                 caption = item.caption
             });
+        }
+    }
+
+    private Vector2 CalculateMediaDisplaySize(DefectMediaItem item, bool useVideo, float aspect, float safeContentWidth)
+    {
+        float safeAspect = Mathf.Max(0.2f, aspect);
+        float panelScale = defaultMediaWidthScale > 0.01f ? Mathf.Clamp(defaultMediaWidthScale, 0.1f, 1f) : 1f;
+        float panelMaxH = Mathf.Max(40f, maxMediaHeight);
+        if (useVideo && defaultVideoMaxHeight > 0.01f)
+            panelMaxH = Mathf.Max(40f, defaultVideoMaxHeight);
+
+        float itemScale = (item != null && item.widthScale > 0.001f)
+            ? Mathf.Clamp(item.widthScale, 0.1f, 1f)
+            : panelScale;
+        float itemMaxH = (item != null && item.maxHeight > 0.001f)
+            ? Mathf.Max(40f, item.maxHeight)
+            : panelMaxH;
+
+        Vector2 fixedSize = item != null ? item.fixedSize : Vector2.zero;
+        bool hasFixedW = fixedSize.x > 0.001f;
+        bool hasFixedH = fixedSize.y > 0.001f;
+
+        float targetW;
+        float targetH;
+
+        if (hasFixedW || hasFixedH)
+        {
+            if (hasFixedW && hasFixedH)
+            {
+                float boxW = Mathf.Min(Mathf.Max(40f, fixedSize.x), safeContentWidth);
+                float boxH = Mathf.Max(40f, fixedSize.y);
+                if (boxW / safeAspect <= boxH)
+                {
+                    targetW = boxW;
+                    targetH = boxW / safeAspect;
+                }
+                else
+                {
+                    targetH = boxH;
+                    targetW = boxH * safeAspect;
+                }
+            }
+            else if (hasFixedW)
+            {
+                targetW = Mathf.Min(Mathf.Max(40f, fixedSize.x), safeContentWidth);
+                targetH = targetW / safeAspect;
+                if (item != null && item.maxHeight > 0.001f && targetH > itemMaxH)
+                {
+                    targetH = itemMaxH;
+                    targetW = targetH * safeAspect;
+                }
+            }
+            else
+            {
+                targetH = Mathf.Max(40f, fixedSize.y);
+                targetW = targetH * safeAspect;
+                if (targetW > safeContentWidth)
+                {
+                    targetW = safeContentWidth;
+                    targetH = targetW / safeAspect;
+                }
+            }
+        }
+        else
+        {
+            targetW = safeContentWidth * itemScale;
+            targetH = targetW / safeAspect;
+            if (targetH > itemMaxH)
+            {
+                targetH = itemMaxH;
+                targetW = targetH * safeAspect;
+            }
+        }
+
+        targetW = Mathf.Clamp(targetW, 40f, safeContentWidth);
+        targetH = Mathf.Max(40f, targetH);
+        return new Vector2(targetW, targetH);
+    }
+
+    private void ApplySlotLayout(MediaSlotInstance slot, float safeWidth)
+    {
+        if (slot == null || !slot.rootObj.activeSelf) return;
+
+        Vector2 mediaSize = CalculateMediaDisplaySize(slot.currentItem, slot.isVideo, slot.aspectRatio, safeWidth);
+        float finalMediaWidth = mediaSize.x;
+        float finalMediaHeight = mediaSize.y;
+
+        bool hasCaption = slot.currentItem != null && !string.IsNullOrWhiteSpace(slot.currentItem.caption);
+        float captionHeight = 0f;
+
+        if (hasCaption)
+        {
+            slot.captionText.gameObject.SetActive(true);
+            slot.captionText.fontSize = captionFontSize;
+            slot.captionText.color = captionColor;
+            slot.captionText.text = slot.currentItem.caption;
+            slot.captionText.ForceMeshUpdate();
+            captionHeight = slot.captionText.GetPreferredValues(safeWidth, 0f).y + 8f;
+            slot.captionText.rectTransform.sizeDelta = new Vector2(0f, captionHeight);
+        }
+        else
+        {
+            slot.captionText.gameObject.SetActive(false);
+        }
+
+        float alignX = mediaAlignment == DefectMediaAlignment.Left ? 0f
+            : (mediaAlignment == DefectMediaAlignment.Right ? 1f : 0.5f);
+
+        slot.mediaFrameRect.anchorMin = new Vector2(alignX, 1f);
+        slot.mediaFrameRect.anchorMax = new Vector2(alignX, 1f);
+        slot.mediaFrameRect.pivot = new Vector2(alignX, 1f);
+        slot.mediaFrameRect.anchoredPosition = Vector2.zero;
+        slot.mediaFrameRect.sizeDelta = new Vector2(finalMediaWidth, finalMediaHeight);
+
+        if (slot.zoomBadgeRect != null)
+        {
+            float badgeScale = Mathf.Clamp(finalMediaWidth / 240f, 0.55f, 1f);
+            slot.zoomBadgeRect.localScale = new Vector3(badgeScale, badgeScale, 1f);
+        }
+
+        slot.layoutElement.preferredHeight = finalMediaHeight + captionHeight;
+    }
+
+    public void RefreshActiveMediaLayout()
+    {
+        if (currentInfoData == null || canvasGroup == null || canvasGroup.alpha < 0.01f)
+            return;
+
+        if (parentRect == null) parentRect = rectTransform.parent as RectTransform;
+
+        float widthToUse = currentFinalWidth;
+        float clampedMaxH = currentClampedMaxHeight;
+        bool hasRepositionInfo = false;
+        bool placeTowardMaxX = true;
+        float btnMinX = 0f, btnMaxX = 0f, btnMinY = 0f, btnMaxY = 0f;
+        float minY = 0f, maxY = 0f;
+
+        if (parentRect != null)
+        {
+            Rect bounds = parentRect.rect;
+            minY = bounds.yMin + screenMargin;
+            maxY = bounds.yMax - screenMargin;
+            float maxScreenHeight = Mathf.Max(150f, maxY - minY);
+            clampedMaxH = Mathf.Min(maxHeight, maxScreenHeight);
+
+            if (currentTargetButton != null)
+            {
+                currentTargetButton.GetWorldCorners(btnWorldCorners);
+                btnMinX = float.MaxValue; btnMaxX = float.MinValue;
+                btnMinY = float.MaxValue; btnMaxY = float.MinValue;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 lp = parentRect.InverseTransformPoint(btnWorldCorners[i]);
+                    if (lp.x < btnMinX) btnMinX = lp.x;
+                    if (lp.x > btnMaxX) btnMaxX = lp.x;
+                    if (lp.y < btnMinY) btnMinY = lp.y;
+                    if (lp.y > btnMaxY) btnMaxY = lp.y;
+                }
+
+                float minX = bounds.xMin + screenMargin;
+                float maxX = bounds.xMax - screenMargin;
+                float spaceToMaxX = maxX - (btnMaxX + buttonSpacing);
+                float spaceToMinX = (btnMinX - buttonSpacing) - minX;
+                placeTowardMaxX = spaceToMaxX >= spaceToMinX;
+                float availableW = placeTowardMaxX ? spaceToMaxX : spaceToMinX;
+
+                widthToUse = Mathf.Clamp(availableW, minSideWidth, preferredWidth);
+                if (availableW < minSideWidth) widthToUse = Mathf.Max(80f, availableW);
+                hasRepositionInfo = true;
+            }
+        }
+
+        currentFinalWidth = Mathf.Max(80f, widthToUse);
+        currentContentWidth = Mathf.Max(80f, currentFinalWidth - horizontalPadding);
+        currentClampedMaxHeight = Mathf.Max(150f, clampedMaxH);
+
+        for (int i = 0; i < mediaPool.Count; i++)
+        {
+            if (mediaPool[i].rootObj != null && mediaPool[i].rootObj.activeSelf)
+            {
+                ApplySlotLayout(mediaPool[i], currentContentWidth);
+            }
+        }
+
+        float finalHeight = ApplyWidthAndGetClampedHeight(currentFinalWidth, currentClampedMaxHeight);
+
+        if (hasRepositionInfo)
+        {
+            float targetX = placeTowardMaxX
+                ? btnMaxX + buttonSpacing + currentFinalWidth * 0.5f
+                : btnMinX - buttonSpacing - currentFinalWidth * 0.5f;
+
+            float btnCenterY = (btnMinY + btnMaxY) * 0.5f;
+            float halfH = finalHeight * 0.5f;
+            float targetY = (minY + halfH <= maxY - halfH)
+                ? Mathf.Clamp(btnCenterY, minY + halfH, maxY - halfH)
+                : (minY + maxY) * 0.5f;
+
+            rectTransform.localPosition = new Vector3(targetX, targetY, -2f);
+        }
+
+        if (textScrollRect != null && textScrollRect.content != null)
+        {
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rectTransform);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(textScrollRect.content);
+
+            RectTransform viewport = textScrollRect.viewport != null
+                ? textScrollRect.viewport
+                : textScrollRect.GetComponent<RectTransform>();
+            if (viewport != null)
+            {
+                float maxScrollY = Mathf.Max(0f, textScrollRect.content.rect.height - viewport.rect.height);
+                targetScrollY = Mathf.Clamp(targetScrollY, 0f, maxScrollY);
+                currentScrollY = Mathf.Clamp(currentScrollY, 0f, maxScrollY);
+            }
         }
     }
 
@@ -1048,6 +1330,7 @@ public class DefectInfoPanel : MonoBehaviour
             videoPlayer = vp,
             audioSource = audioSrc,
             captionText = capTmp,
+            zoomBadgeRect = badgeRect,
             zoomBadgeText = badgeTmp,
             clickHandler = frameClick
         };
